@@ -7,16 +7,18 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
     Implementation, InitializeRequestParams, InitializeResult, ServerCapabilities, ServerConfig,
 };
-use rmcp::service::RequestContext;
+use rmcp::service::{QuitReason, RequestContext};
 use rmcp::transport::stdio;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::time::now_ms;
+use crate::trace::{Trace, TraceRead, TraceWrite};
 use crate::{
     Kind, ListQuery, LoggedRead, NewEntry, ReadKind, ReadSource, Scope, ScopeKind, SearchQuery,
-    Store, project, protocol,
+    Store, process, project, protocol,
 };
 
 type ToolResult = Result<String, String>;
@@ -420,10 +422,76 @@ impl ServerHandler for Server {
 }
 
 /// Serves `server` over stdin and stdout until the client disconnects.
-pub async fn serve(server: Server) -> Result<(), Box<dyn std::error::Error>> {
-    let running = server.serve(stdio()).await?;
-    running.waiting().await?;
-    Ok(())
+/// With `trace`, every line read and written is traced, and so are the start
+/// and the end of the process. Ends on end of input or on SIGTERM, SIGHUP or
+/// SIGINT.
+pub async fn serve(
+    server: Server,
+    trace: Option<Arc<Trace>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Before anything else, so a signal during the handshake ends the process
+    // the same way as one later.
+    let mut stop = Stop::new()?;
+    let (stdin, stdout) = stdio();
+    let (reader, writer): (Reader, Writer) = match &trace {
+        Some(trace) => {
+            trace.start(&process::ancestors());
+            (
+                Box::new(TraceRead::new(stdin, trace.clone())),
+                Box::new(TraceWrite::new(stdout, trace.clone())),
+            )
+        }
+        None => (Box::new(stdin), Box::new(stdout)),
+    };
+    let outcome = tokio::select! {
+        started = server.serve((reader, writer)) => match started {
+            Ok(running) => tokio::select! {
+                quit = running.waiting() => match quit {
+                    Ok(QuitReason::Closed) => Ok("eof".to_owned()),
+                    Ok(other) => Ok(format!("{other:?}").to_lowercase()),
+                    Err(e) => Err(Box::new(e) as Box<dyn std::error::Error>),
+                },
+                signal = stop.next() => Ok(signal.to_owned()),
+            },
+            Err(e) => Err(Box::new(e) as Box<dyn std::error::Error>),
+        },
+        signal = stop.next() => Ok(signal.to_owned()),
+    };
+    if let Some(trace) = &trace {
+        match &outcome {
+            Ok(reason) => trace.end(reason),
+            Err(e) => trace.end(&format!("error: {e}")),
+        }
+    }
+    outcome.map(|_| ())
+}
+
+type Reader = Box<dyn tokio::io::AsyncRead + Send + Unpin>;
+type Writer = Box<dyn tokio::io::AsyncWrite + Send + Unpin>;
+
+/// The signals that end `munin serve` like the end of input does.
+struct Stop {
+    term: Signal,
+    hangup: Signal,
+    interrupt: Signal,
+}
+
+impl Stop {
+    fn new() -> std::io::Result<Self> {
+        Ok(Stop {
+            term: signal(SignalKind::terminate())?,
+            hangup: signal(SignalKind::hangup())?,
+            interrupt: signal(SignalKind::interrupt())?,
+        })
+    }
+
+    async fn next(&mut self) -> &'static str {
+        tokio::select! {
+            _ = self.term.recv() => "sigterm",
+            _ = self.hangup.recv() => "sighup",
+            _ = self.interrupt.recv() => "sigint",
+        }
+    }
 }
 
 fn message(err: impl Display) -> String {

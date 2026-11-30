@@ -3,11 +3,13 @@ pub mod error;
 pub mod hook;
 pub mod mcp;
 pub mod model;
+pub mod process;
 pub mod project;
 pub mod protocol;
 pub mod store;
 pub mod tasks;
 pub mod time;
+pub mod trace;
 
 pub use error::{Error, Result};
 pub use model::{Entry, Event, EventKind, Group, Kind, NewEntry, Owner, Status};

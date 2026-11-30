@@ -8,6 +8,7 @@ pub const ENV_DB: &str = "MUNIN_DB";
 pub const ENV_PROJECT: &str = "MUNIN_PROJECT";
 pub const ENV_HALF_LIFE_DAYS: &str = "MUNIN_HALF_LIFE_DAYS";
 pub const ENV_CONFIG: &str = "MUNIN_CONFIG";
+pub const ENV_TRACE: &str = "MUNIN_TRACE";
 
 /// `MUNIN_CONFIG` when set and non-empty, otherwise `~/.munin/config.toml`.
 /// The file is optional; it does not follow `MUNIN_DB`.

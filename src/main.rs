@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use munin::tasks::{TaskId, TaskPatterns, TaskScope};
 use munin::time::now_ms;
+use munin::trace::Trace;
 use munin::{
     Card, Kind, ListQuery, LoggedRead, NewEntry, ReadKind, ReadSource, Scope, ScopeKind,
     SearchQuery, Store, config, hook, mcp, project, protocol,
@@ -305,10 +306,26 @@ fn run(cli: Cli) -> CliResult<()> {
                 env::var(config::ENV_PROJECT).ok(),
                 env::current_dir()?,
             );
-            tokio::runtime::Builder::new_current_thread()
+            // A trace that cannot be opened is reported, but the server runs.
+            let trace = env::var_os(config::ENV_TRACE).and_then(|path| {
+                Trace::open(Path::new(&path))
+                    .map_err(|e| {
+                        eprintln!(
+                            "munin: {} {}: {e}; serving without a trace",
+                            config::ENV_TRACE,
+                            Path::new(&path).display()
+                        )
+                    })
+                    .ok()
+            });
+            let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
-                .build()?
-                .block_on(mcp::serve(server))
+                .build()?;
+            let served = runtime.block_on(mcp::serve(server, trace));
+            // Stdin is read on a blocking thread that only returns when input
+            // ends; after a signal it never does, so do not wait for it.
+            runtime.shutdown_background();
+            served
         }
         Command::Search {
             query,
