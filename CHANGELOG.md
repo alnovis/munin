@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
 ### Added
 - Usage log: searches, reads of one entry, lists and briefs, over MCP and
   the command line, are logged into the same database -- the session and
