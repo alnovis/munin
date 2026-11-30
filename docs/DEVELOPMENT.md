@@ -38,7 +38,7 @@ environment. A new test that runs the binary must do the same.
 | Workflow | Trigger | What it does |
 |----------|---------|--------------|
 | `build.yml` | push to `main`, pull request | Formatting and clippy on Linux; tests on Linux and macOS (Apple Silicon) |
-| `release.yml` | tag `v*.*.*` | Checks the tag against `Cargo.toml` and `CHANGELOG.md`, runs the checks, builds and smoke-tests the archives, creates the GitHub release |
+| `release.yml` | tag `v*.*.*` | Checks the tag against `Cargo.toml`, `server.json` and `CHANGELOG.md`, runs the checks, builds and smoke-tests the archives, creates the GitHub release, publishes the crate to crates.io and `server.json` to the MCP Registry |
 
 ## Running Locally
 
