@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-11-30
+
 ### Added
 - `munin stat`: what memory holds and how it grows -- entries by status and
   kind, fading `bugfix` and `note` entries, entries recorded in each of the
