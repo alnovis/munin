@@ -39,12 +39,24 @@ pub struct Stat {
     pub usage: Usage,
 }
 
+/// A session idle this long is closed, unless it is closed already.
+pub const IDLE_CLOSE_MS: i64 = 30 * 60_000;
+/// A session shorter than this with no tool call is a probe.
+pub const PROBE_MS: i64 = 60_000;
+
 /// Reads in a scope, from the usage log. Sessions count by the project they
 /// started in, reads by the current project of the call.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Usage {
-    /// Sessions by client, most sessions first.
-    pub sessions: Vec<ClientSessions>,
+    /// Where `shares` and `conversations` start: the window, or the
+    /// migration to schema 4 when that is later. `None` before schema 4.
+    pub searched_since_ms: Option<i64>,
+    /// How many closed sessions searched, for clients where a session is
+    /// visible without a tool call; most sessions first.
+    pub shares: Vec<ClientShare>,
+    /// Conversations that searched, for clients that start a server only for
+    /// a tool call or keep one for every conversation.
+    pub conversations: Vec<ClientConversations>,
     pub searches: i64,
     /// Searches that returned nothing.
     pub empty_searches: i64,
@@ -53,12 +65,68 @@ pub struct Usage {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClientSessions {
-    /// The client's name from `initialize`, `None` when it sent none.
-    pub client: Option<String>,
+pub struct ClientShare {
+    /// The client a session belongs to; see [`client_of`].
+    pub client: String,
+    /// Closed sessions, probes left out.
     pub sessions: i64,
-    /// Sessions with at least one search.
+    /// Those with at least one search over MCP.
     pub searched: i64,
+    /// Those closed by being idle, without a recorded end.
+    pub aborted: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientConversations {
+    pub client: String,
+    /// Distinct conversation ids with at least one search over MCP.
+    pub searched: i64,
+}
+
+/// Clients whose sessions are not a unit of their own: Codex starts a server
+/// at a conversation's first tool call, OpenCode keeps one for all of them.
+const BY_CONVERSATION: [&str; 2] = ["codex", "opencode"];
+
+/// The client a session belongs to: its launcher, or else the name it
+/// reported over the protocol, the known ones read as launchers are named.
+pub fn client_of(launcher: Option<&str>, client: Option<&str>) -> String {
+    let name = launcher.or(match client {
+        Some("codex-mcp-client") => Some("codex"),
+        other => other,
+    });
+    name.unwrap_or("unknown").to_owned()
+}
+
+/// One session as the share needs it.
+struct SessionRow {
+    client: String,
+    started_at: i64,
+    first_call_at: Option<i64>,
+    ended_at: Option<i64>,
+    last_read_at: Option<i64>,
+    searched: bool,
+}
+
+impl SessionRow {
+    /// `None` while the session is open; otherwise whether it counts, and
+    /// whether it was closed by being idle.
+    fn closed(&self, now_ms: i64) -> Option<(bool, bool)> {
+        let last = [Some(self.started_at), self.first_call_at, self.last_read_at]
+            .into_iter()
+            .flatten()
+            .max()
+            .unwrap_or(self.started_at);
+        let aborted = match self.ended_at {
+            Some(_) => false,
+            None if now_ms - last > IDLE_CLOSE_MS => true,
+            None => return None,
+        };
+        let probe = self.first_call_at.is_none()
+            && self
+                .ended_at
+                .is_some_and(|end| end - self.started_at < PROBE_MS);
+        Some((!probe, aborted))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,7 +263,7 @@ impl Store {
                 .collect::<rusqlite::Result<_>>()?
         };
 
-        let usage = self.usage(scope, project.as_deref(), group.as_deref(), first)?;
+        let usage = self.usage(scope, project.as_deref(), group.as_deref(), first, now_ms)?;
 
         Ok(Stat {
             oldest_ms,
@@ -224,6 +292,7 @@ impl Store {
         project: Option<&str>,
         group: Option<&str>,
         from_ms: i64,
+        now_ms: i64,
     ) -> Result<Usage> {
         let params = named_params! {
             ":from": from_ms,
@@ -232,27 +301,27 @@ impl Store {
             ":group": group,
         };
 
-        // The sessions table is aliased `r` so LOG_SCOPE_FILTER applies to it.
-        let sql = format!(
-            "SELECT r.client, COUNT(*) AS n,
-                    COALESCE(SUM(EXISTS (SELECT 1 FROM reads x
-                                         WHERE x.session_id = r.id AND x.tool = 'search')), 0)
-             FROM sessions r
-             WHERE r.started_at >= :from AND ({LOG_SCOPE_FILTER})
-             GROUP BY r.client
-             ORDER BY n DESC, r.client"
-        );
-        let sessions = self
-            .conn
-            .prepare(&sql)?
-            .query_map(params, |row| {
-                Ok(ClientSessions {
-                    client: row.get(0)?,
-                    sessions: row.get(1)?,
-                    searched: row.get(2)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+        let migrated: Option<i64> = self.conn.query_row(
+            "SELECT MAX(at) FROM schema_migrations WHERE version = 4",
+            [],
+            |row| row.get(0),
+        )?;
+        let searched_since_ms = migrated.map(|at| at.max(from_ms));
+        let (shares, conversations) = match searched_since_ms {
+            Some(since) => {
+                let scoped = named_params! {
+                    ":from": since,
+                    ":scope": scope,
+                    ":project": project,
+                    ":group": group,
+                };
+                (
+                    self.client_shares(scoped, now_ms)?,
+                    self.client_conversations(scoped)?,
+                )
+            }
+            None => (Vec::new(), Vec::new()),
+        };
 
         let sql = format!(
             "SELECT COUNT(*), COALESCE(SUM(r.results = 0), 0) FROM reads r
@@ -284,11 +353,118 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?;
 
         Ok(Usage {
-            sessions,
+            searched_since_ms,
+            shares,
+            conversations,
             searches,
             empty_searches,
             most_read,
         })
+    }
+
+    /// Closed sessions per client and how many searched, for the clients not
+    /// counted by conversation. The sessions table is aliased `r` so
+    /// LOG_SCOPE_FILTER applies to it.
+    fn client_shares(
+        &self,
+        params: &[(&str, &dyn rusqlite::ToSql)],
+        now_ms: i64,
+    ) -> Result<Vec<ClientShare>> {
+        let sql = format!(
+            "SELECT r.launcher, r.client, r.started_at, r.first_call_at, r.ended_at,
+                    (SELECT MAX(x.at) FROM reads x WHERE x.session_id = r.id),
+                    EXISTS (SELECT 1 FROM reads x
+                            WHERE x.session_id = r.id AND x.tool = 'search' AND x.source = 'mcp')
+             FROM sessions r
+             WHERE r.started_at >= :from AND ({LOG_SCOPE_FILTER})"
+        );
+        let rows: Vec<SessionRow> = self
+            .conn
+            .prepare(&sql)?
+            .query_map(params, |row| {
+                let launcher: Option<String> = row.get(0)?;
+                let client: Option<String> = row.get(1)?;
+                Ok(SessionRow {
+                    client: client_of(launcher.as_deref(), client.as_deref()),
+                    started_at: row.get(2)?,
+                    first_call_at: row.get(3)?,
+                    ended_at: row.get(4)?,
+                    last_read_at: row.get(5)?,
+                    searched: row.get(6)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+
+        let mut shares: Vec<ClientShare> = Vec::new();
+        for row in rows {
+            if BY_CONVERSATION.contains(&row.client.as_str()) {
+                continue;
+            }
+            let Some((counts, aborted)) = row.closed(now_ms) else {
+                continue;
+            };
+            if !counts {
+                continue;
+            }
+            let at = match shares.iter().position(|s| s.client == row.client) {
+                Some(at) => at,
+                None => {
+                    shares.push(ClientShare {
+                        client: row.client.clone(),
+                        sessions: 0,
+                        searched: 0,
+                        aborted: 0,
+                    });
+                    shares.len() - 1
+                }
+            };
+            let share = &mut shares[at];
+            share.sessions += 1;
+            share.searched += i64::from(row.searched);
+            share.aborted += i64::from(aborted);
+        }
+        shares.sort_by(|a, b| b.sessions.cmp(&a.sessions).then(a.client.cmp(&b.client)));
+        Ok(shares)
+    }
+
+    /// Distinct conversations that searched over MCP, for the clients counted
+    /// by conversation.
+    fn client_conversations(
+        &self,
+        params: &[(&str, &dyn rusqlite::ToSql)],
+    ) -> Result<Vec<ClientConversations>> {
+        let sql = format!(
+            "SELECT DISTINCT r.launcher, r.client, x.conversation
+             FROM reads x JOIN sessions r ON r.id = x.session_id
+             WHERE x.tool = 'search' AND x.source = 'mcp' AND x.conversation IS NOT NULL
+               AND r.started_at >= :from AND ({LOG_SCOPE_FILTER})"
+        );
+        let found: Vec<(String, String)> = self
+            .conn
+            .prepare(&sql)?
+            .query_map(params, |row| {
+                let launcher: Option<String> = row.get(0)?;
+                let client: Option<String> = row.get(1)?;
+                Ok((
+                    client_of(launcher.as_deref(), client.as_deref()),
+                    row.get(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut seen: Vec<(String, String)> = found
+            .into_iter()
+            .filter(|(client, _)| BY_CONVERSATION.contains(&client.as_str()))
+            .collect();
+        seen.sort();
+        seen.dedup();
+        Ok(BY_CONVERSATION
+            .iter()
+            .map(|name| ClientConversations {
+                client: (*name).to_owned(),
+                searched: seen.iter().filter(|(client, _)| client == name).count() as i64,
+            })
+            .filter(|c| c.searched > 0)
+            .collect())
     }
 
     /// Tags of active entries in scope, most used first, for scope

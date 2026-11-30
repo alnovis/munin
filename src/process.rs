@@ -29,6 +29,44 @@ pub fn ancestors() -> Vec<ProcessInfo> {
     chain
 }
 
+/// The process that launched `munin serve`, as the usage log records it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Launcher {
+    /// The recognised client, `None` when no ancestor is one.
+    pub name: Option<&'static str>,
+    /// That client's pid and start time, or the direct parent's when no
+    /// client is recognised.
+    pub pid: Option<u32>,
+    pub started_at: Option<i64>,
+}
+
+/// The nearest ancestor recognised as a client by the base name of its first
+/// argument, or the direct parent, unnamed, when none is.
+pub fn launcher(ancestors: &[ProcessInfo]) -> Launcher {
+    let named = ancestors
+        .iter()
+        .find_map(|process| client_name(&process.cmdline).map(|name| (Some(name), process)));
+    match named.or_else(|| ancestors.first().map(|parent| (None, parent))) {
+        Some((name, process)) => Launcher {
+            name,
+            pid: Some(process.pid),
+            started_at: process.started_at,
+        },
+        None => Launcher::default(),
+    }
+}
+
+fn client_name(cmdline: &[String]) -> Option<&'static str> {
+    let first = cmdline.first()?;
+    match first.rsplit('/').next()? {
+        "claude" => Some("claude-code"),
+        "codex" => Some("codex"),
+        "opencode" => Some("opencode"),
+        "pi" => Some("pi"),
+        _ => None,
+    }
+}
+
 /// What the system says about `pid`, or `None` when it cannot be read.
 pub fn info(pid: u32) -> Option<ProcessInfo> {
     let (ppid, started_at) = parent_and_start(pid)?;
@@ -191,6 +229,57 @@ mod tests {
             split_nul(b"claude\0--resume\0abc\0\0"),
             vec!["claude", "--resume", "abc"]
         );
+    }
+
+    fn process(pid: u32, started_at: i64, cmdline: &[&str]) -> ProcessInfo {
+        ProcessInfo {
+            pid,
+            ppid: pid + 1,
+            started_at: Some(started_at),
+            cmdline: cmdline.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn launcher_is_the_nearest_recognised_client() {
+        let chain = [
+            process(10, 100, &["/bin/zsh", "-c", "munin serve"]),
+            process(11, 101, &["/opt/codex/bin/codex", "app-server", "--listen"]),
+            process(12, 102, &["claude", "--resume", "x"]),
+            process(13, 103, &["-fish", "--login"]),
+        ];
+        assert_eq!(
+            launcher(&chain),
+            Launcher {
+                name: Some("codex"),
+                pid: Some(11),
+                started_at: Some(101)
+            }
+        );
+        assert_eq!(launcher(&chain[2..]).name, Some("claude-code"));
+        assert_eq!(
+            launcher(&[process(20, 200, &["/opt/homebrew/bin/opencode", "serve"])]).name,
+            Some("opencode")
+        );
+        assert_eq!(launcher(&[process(21, 201, &["pi"])]).name, Some("pi"));
+    }
+
+    #[test]
+    fn launcher_falls_back_to_the_parent_unnamed() {
+        let chain = [
+            process(30, 300, &["/usr/bin/python3", "client.py"]),
+            process(31, 301, &["-fish"]),
+        ];
+        assert_eq!(
+            launcher(&chain),
+            Launcher {
+                name: None,
+                pid: Some(30),
+                started_at: Some(300)
+            }
+        );
+        assert_eq!(launcher(&[]), Launcher::default());
+        assert_eq!(launcher(&[process(32, 302, &["pirate"])]).name, None);
     }
 
     fn procargs2(argc: i32, rest: &[u8]) -> Vec<u8> {

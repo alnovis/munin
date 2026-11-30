@@ -20,6 +20,30 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
   finding out why a client does not connect; the file is readable by its
   owner only
 
+### Changed
+- `munin stat` shows how often the agent searched per client, naming what
+  one unit is for each: a run of Claude Code, a conversation of pi, any
+  other client's server process; for Codex and OpenCode, which start no
+  server for a conversation that never calls Munin, only the number of
+  conversations that searched. Sessions count once ended or idle for 30
+  minutes, probes such as `claude mcp list` do not, and only searches over
+  MCP count. The figures start at the upgrade (`since <date>`)
+- The usage log writes a session when `munin serve` starts, not on
+  `initialize`, which Claude Code no longer sends: 0.3 logged no Claude Code
+  sessions. A session records the client process that launched it, its
+  first tool call and its end; a read records the conversation id Codex and
+  OpenCode send
+- A debug build (`cargo build` without `--release`) uses `~/.munin/dev.db`
+  when `MUNIN_DB` is not set, so code under development never migrates the
+  real database by accident. Release builds still use `~/.munin/munin.db`
+
+### Migration
+- Schema 4 adds columns to the usage log and a table with the migration
+  time; entries and logged reads are kept. Once 0.4 opens the database, 0.3
+  releases refuse it. Munin saves a copy of the schema 3 database next to it
+  first (`munin.db.schema-3-<time>.bak`); to go back to 0.3, see
+  docs/USAGE.md#backups
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

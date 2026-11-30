@@ -10,6 +10,9 @@ use serde_json::{Value, json};
 struct Server {
     _tmp: tempfile::TempDir,
     trace: PathBuf,
+    // The value of MUNIN_PROJECT, made for this run so that no ancestor's
+    // command line can hold it.
+    project: String,
     child: Child,
     stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
@@ -21,12 +24,16 @@ impl Server {
         let home = tmp.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let trace = tmp.path().join("trace.jsonl");
+        let project = format!(
+            "env-value-{}",
+            tmp.path().file_name().unwrap().to_string_lossy()
+        );
         let mut child = Command::new(env!("CARGO_BIN_EXE_munin"))
             .arg("serve")
             .current_dir(tmp.path())
             .env("HOME", &home)
             .env("MUNIN_DB", tmp.path().join("munin.db"))
-            .env("MUNIN_PROJECT", "scry")
+            .env("MUNIN_PROJECT", &project)
             .env("MUNIN_TRACE", &trace)
             .env_remove("MUNIN_HALF_LIFE_DAYS")
             .env_remove("MUNIN_CONFIG")
@@ -40,6 +47,7 @@ impl Server {
         Server {
             _tmp: tmp,
             trace,
+            project,
             child,
             stdin,
             stdout,
@@ -113,6 +121,7 @@ fn traces_a_session_with_initialize() {
         "jsonrpc": "2.0", "id": 3, "method": "tools/call",
         "params": { "name": "search_memory", "arguments": { "query": "secret words" } }
     }));
+    let project = server.project.clone();
     let (trace, path, _tmp) = server.close();
 
     let start = events(&trace, "start");
@@ -169,7 +178,7 @@ fn traces_a_session_with_initialize() {
 
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("secret words"), "tool arguments stay out");
-    assert!(!text.contains("scry"), "environment values stay out");
+    assert!(!text.contains(&project), "environment values stay out");
     let mode = std::fs::metadata(&path).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
 }
@@ -220,4 +229,13 @@ fn traces_sigterm() {
     assert!(server.child.wait().unwrap().success());
     let trace = read_trace(&server.trace);
     assert_eq!(events(&trace, "end")[0]["reason"], "sigterm");
+    let ended: i64 = rusqlite::Connection::open(server._tmp.path().join("munin.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM sessions WHERE ended_at IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(ended, 1, "the session records its end");
 }

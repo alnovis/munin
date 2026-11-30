@@ -28,12 +28,12 @@ fn open_creates_and_reopens() {
 
     let id = {
         let mut store = Store::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 3);
+        assert_eq!(store.schema_version().unwrap(), 4);
         store.append(&entry("scry", "first"), T0).unwrap()
     };
 
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 3);
+    assert_eq!(store.schema_version().unwrap(), 4);
     assert_eq!(store.get(id).unwrap().summary, "first");
 }
 
@@ -54,7 +54,7 @@ fn open_refuses_newer_schema() {
             err,
             Error::NewerSchema {
                 found: 99,
-                known: 3
+                known: 4
             }
         ),
         "{err}"

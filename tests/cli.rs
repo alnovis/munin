@@ -290,7 +290,12 @@ fn default_database_lives_under_home() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(sb.home.join(".munin").join("munin.db").exists());
+    assert!(
+        sb.home
+            .join(".munin")
+            .join(munin::config::DEFAULT_DB_FILE)
+            .exists()
+    );
     assert!(!sb.db.exists());
 }
 

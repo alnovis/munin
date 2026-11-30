@@ -1,4 +1,4 @@
-use munin::{Kind, LoggedRead, NewEntry, ReadKind, ReadSource, Store};
+use munin::{Kind, LoggedRead, NewEntry, ReadKind, ReadSource, SessionStart, Store};
 use rusqlite::Connection;
 
 const NOW: i64 = 1_800_000_000_000;
@@ -24,6 +24,7 @@ fn read<'a>(kind: ReadKind, query: Option<&'a str>, hits: &'a [i64]) -> LoggedRe
         project: Some("scry"),
         results: hits.len(),
         hits,
+        conversation: None,
     }
 }
 
@@ -48,9 +49,18 @@ fn records_sessions_reads_and_hits() {
     let b = store.append(&entry("busy timeout"), NOW).unwrap();
 
     let first = store
-        .start_session(Some("claude-code"), Some("scry"), NOW)
+        .start_session(
+            &SessionStart {
+                project: Some("scry"),
+                ..SessionStart::default()
+            },
+            NOW,
+        )
         .unwrap();
-    let second = store.start_session(None, None, NOW + 1).unwrap();
+    store.set_session_client(first, "claude-code").unwrap();
+    let second = store
+        .start_session(&SessionStart::default(), NOW + 1)
+        .unwrap();
     assert!(second > first);
 
     store
@@ -105,6 +115,40 @@ fn records_sessions_reads_and_hits() {
             "SELECT read_id || ' ' || entry_id || ' ' || rank FROM read_hits ORDER BY read_id, rank"
         ),
         vec![format!("1 {b} 1"), format!("1 {a} 2"), format!("2 {a} 1")]
+    );
+}
+
+// Check that a session keeps its launcher from the start, and that its
+// client, first call and end are each set by the first call only.
+#[test]
+fn session_fields_are_set_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("munin.db");
+    let mut store = Store::open(&path).unwrap();
+    let id = store
+        .start_session(
+            &SessionStart {
+                project: Some("scry"),
+                launcher: Some("pi"),
+                launcher_pid: Some(4242),
+                launcher_started_at: Some(1_800_000_000),
+            },
+            NOW,
+        )
+        .unwrap();
+    for (client, at) in [("pi", NOW + 1), ("other", NOW + 2)] {
+        store.set_session_client(id, client).unwrap();
+        store.set_session_first_call(id, at).unwrap();
+        store.end_session(id, at + 10).unwrap();
+    }
+    assert_eq!(
+        rows(
+            &path,
+            "SELECT launcher || ' ' || launcher_pid || ' ' || launcher_started_at || ' ' \
+             || client || ' ' || (first_call_at - started_at) || ' ' || (ended_at - started_at) \
+             FROM sessions"
+        ),
+        vec!["pi 4242 1800000000 pi 1 11"]
     );
 }
 

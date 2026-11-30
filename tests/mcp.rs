@@ -20,6 +20,22 @@ struct Session {
 
 impl Session {
     fn start() -> Self {
+        let mut session = Session::spawn();
+        let init = session.request(
+            "initialize",
+            json!({
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": { "name": "munin-test", "version": "0" }
+            }),
+        );
+        assert_eq!(init["result"]["serverInfo"]["name"], "munin", "{init}");
+        session.notify("notifications/initialized");
+        session
+    }
+
+    // The server process alone, before the client has sent anything.
+    fn spawn() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path().join("home");
         let repo = tmp.path().join("work").join("Scry.Repo");
@@ -52,24 +68,13 @@ impl Session {
         });
 
         let stdin = child.stdin.take();
-        let mut session = Session {
+        Session {
             _tmp: tmp,
             child,
             stdin,
             lines,
             next_id: 1,
-        };
-        let init = session.request(
-            "initialize",
-            json!({
-                "protocolVersion": "2025-06-18",
-                "capabilities": {},
-                "clientInfo": { "name": "munin-test", "version": "0" }
-            }),
-        );
-        assert_eq!(init["result"]["serverInfo"]["name"], "munin", "{init}");
-        session.notify("notifications/initialized");
-        session
+        }
     }
 
     fn send(&mut self, message: &Value) {
@@ -137,6 +142,11 @@ impl Session {
     }
 
     fn finish(mut self) {
+        self.close();
+    }
+
+    // Closes the server's input and waits for it to exit; the database stays.
+    fn close(&mut self) {
         drop(self.stdin.take());
         for _ in 0..100 {
             if let Some(status) = self.child.try_wait().unwrap() {
@@ -147,6 +157,17 @@ impl Session {
         }
         self.child.kill().unwrap();
         panic!("server did not exit after stdin closed");
+    }
+
+    // The single session row as `<column>=<value or ->` pairs.
+    fn session_row(&self) -> String {
+        let sql = "SELECT 'client=' || IFNULL(client, '-') \
+             || ' launcher_pid=' || IFNULL(launcher_pid > 0, '-') \
+             || ' first_call=' || IFNULL(first_call_at >= started_at, '-') \
+             || ' ended=' || IFNULL(ended_at >= started_at, '-') FROM sessions";
+        let rows = self.rows(sql);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        rows[0].clone()
     }
 }
 
@@ -271,6 +292,129 @@ fn reads_are_logged() {
         vec![format!("1 {id} 1"), format!("3 {id} 1")]
     );
     s.finish();
+}
+
+// Check that the session is written when the process starts, before the
+// client sends anything, and then gains its client from initialize, its
+// first call from a tool call that fails (tools/list does not count), and
+// its end when input ends.
+#[test]
+fn session_lives_with_the_process() {
+    let mut s = Session::spawn();
+    let db = s._tmp.path().join("munin.db");
+    // Until the server has created and migrated the file, it is not opened
+    // here, so the test does not create it first.
+    let written = || {
+        db.exists()
+            && rusqlite::Connection::open(&db)
+                .and_then(|c| c.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0)))
+                .is_ok_and(|n: i64| n > 0)
+    };
+    for _ in 0..100 {
+        if written() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        s.session_row(),
+        "client=- launcher_pid=1 first_call=- ended=-"
+    );
+
+    let init = s.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "munin-test", "version": "0" }
+        }),
+    );
+    assert!(init.get("result").is_some(), "{init}");
+    s.notify("notifications/initialized");
+    s.request("tools/list", json!({}));
+    assert_eq!(
+        s.session_row(),
+        "client=munin-test launcher_pid=1 first_call=- ended=-"
+    );
+
+    s.err("no_such_tool", json!({}));
+    assert_eq!(
+        s.session_row(),
+        "client=munin-test launcher_pid=1 first_call=1 ended=-"
+    );
+    s.close();
+    assert_eq!(
+        s.session_row(),
+        "client=munin-test launcher_pid=1 first_call=1 ended=1"
+    );
+}
+
+// Check that each read keeps the conversation id its tool call sent under a
+// known key, Codex's threadId or OpenCode's sessionID, and none without one;
+// and that reading _meta adds nothing to the tools' input schemas.
+#[test]
+fn reads_keep_the_conversation_id() {
+    let mut s = Session::start();
+    let id = s.ok(
+        "append_memory",
+        json!({ "kind": "note", "summary": "wal mode" }),
+    )["id"]
+        .as_i64()
+        .unwrap();
+    let calls = [
+        (
+            "search_memory",
+            json!({ "query": "wal" }),
+            json!({ "threadId": "t-1", "sessionId": "t-1", "callId": "c-1" }),
+        ),
+        (
+            "get_entry",
+            json!({ "id": id }),
+            json!({ "ai.opencode/sessionID": "ses_1" }),
+        ),
+        ("list_memory", json!({}), json!({ "progressToken": 7 })),
+    ];
+    for (tool, arguments, meta) in calls {
+        let response = s.request(
+            "tools/call",
+            json!({ "name": tool, "arguments": arguments, "_meta": meta }),
+        );
+        assert_ne!(response["result"]["isError"], true, "{tool}: {response}");
+    }
+    assert_eq!(
+        s.rows("SELECT tool || ' ' || IFNULL(conversation, '-') FROM reads ORDER BY id"),
+        vec!["search t-1", "get ses_1", "list -"]
+    );
+
+    let tools = s.request("tools/list", json!({}));
+    for tool in tools["result"]["tools"].as_array().unwrap() {
+        let properties = tool["inputSchema"]["properties"].to_string();
+        assert!(
+            !properties.contains("meta"),
+            "{}: {properties}",
+            tool["name"]
+        );
+    }
+    s.finish();
+}
+
+// Check that without initialize the client's name comes from the _meta of
+// its first request, as Claude Code and OpenCode send it.
+#[test]
+fn session_client_from_request_meta() {
+    let mut s = Session::spawn();
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": { "name": "inline-test", "version": "0" }
+    });
+    let listed = s.request("tools/list", json!({ "_meta": meta }));
+    assert!(listed.get("result").is_some(), "{listed}");
+    s.close();
+    assert_eq!(
+        s.session_row(),
+        "client=inline-test launcher_pid=1 first_call=- ended=1"
+    );
 }
 
 // Check the whole loop an agent goes through: record, search, read,

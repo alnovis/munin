@@ -1,24 +1,28 @@
+use std::borrow::Cow;
 use std::fmt::Display;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    Implementation, InitializeRequestParams, InitializeResult, ServerCapabilities, ServerConfig,
+    ClientNotification, ClientRequest, Implementation, ProtocolVersion, RequestMetaObject,
+    ServerCapabilities, ServerConfig, ServerResult,
 };
-use rmcp::service::{QuitReason, RequestContext};
+use rmcp::service::{NotificationContext, QuitReason, RequestContext, Service};
 use rmcp::transport::stdio;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
+use crate::process::ProcessInfo;
 use crate::time::now_ms;
 use crate::trace::{Trace, TraceRead, TraceWrite};
 use crate::{
     Kind, ListQuery, LoggedRead, NewEntry, ReadKind, ReadSource, Scope, ScopeKind, SearchQuery,
-    Store, process, project, protocol,
+    SessionStart, Store, process, project, protocol,
 };
 
 type ToolResult = Result<String, String>;
@@ -29,8 +33,12 @@ pub struct Server {
     store: Arc<Mutex<Store>>,
     env_project: Option<String>,
     dir: PathBuf,
-    /// Usage log id of this session, set on `initialize`.
+    /// Usage log id of this process, set when it starts.
     session: Arc<OnceLock<i64>>,
+    /// Whether the client's name and the first tool call are recorded, so
+    /// each is written once.
+    client_noted: Arc<AtomicBool>,
+    call_noted: Arc<AtomicBool>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -176,6 +184,8 @@ impl Server {
             env_project,
             dir,
             session: Arc::new(OnceLock::new()),
+            client_noted: Arc::new(AtomicBool::new(false)),
+            call_noted: Arc::new(AtomicBool::new(false)),
             tool_router: Self::tool_router(),
         }
     }
@@ -189,7 +199,11 @@ impl Server {
             open_world_hint = false
         )
     )]
-    async fn search_memory(&self, Parameters(p): Parameters<SearchParams>) -> ToolResult {
+    async fn search_memory(
+        &self,
+        Parameters(p): Parameters<SearchParams>,
+        meta: RequestMetaObject,
+    ) -> ToolResult {
         let scope = Scope::from_parts(p.scope.map(Into::into), p.group).map_err(message)?;
         let query = SearchQuery {
             text: p.query,
@@ -202,14 +216,14 @@ impl Server {
         let mut store = self.store()?;
         let cards = store.search(&query, now_ms()).map_err(message)?;
         let hits: Vec<i64> = cards.iter().map(|c| c.id).collect();
-        self.log_read(
-            &mut store,
-            ReadKind::Search,
-            Some(&query.text),
-            query.project.as_deref(),
-            hits.len(),
-            &hits,
-        );
+        let read = LoggedRead {
+            query: Some(&query.text),
+            project: query.project.as_deref(),
+            results: hits.len(),
+            hits: &hits,
+            ..self.read(&meta, ReadKind::Search)
+        };
+        let _ = store.record_read(&read, now_ms());
         to_json(&cards)
     }
 
@@ -222,7 +236,11 @@ impl Server {
             open_world_hint = false
         )
     )]
-    async fn list_memory(&self, Parameters(p): Parameters<ListParams>) -> ToolResult {
+    async fn list_memory(
+        &self,
+        Parameters(p): Parameters<ListParams>,
+        meta: RequestMetaObject,
+    ) -> ToolResult {
         let scope = Scope::from_parts(p.scope.map(Into::into), p.group).map_err(message)?;
         let query = ListQuery {
             project: self.scoped_project(scope.as_ref(), p.project.as_deref())?,
@@ -233,14 +251,12 @@ impl Server {
         };
         let mut store = self.store()?;
         let overview = store.overview(&query, now_ms()).map_err(message)?;
-        self.log_read(
-            &mut store,
-            ReadKind::List,
-            None,
-            query.project.as_deref(),
-            overview.returned,
-            &[],
-        );
+        let read = LoggedRead {
+            project: query.project.as_deref(),
+            results: overview.returned,
+            ..self.read(&meta, ReadKind::List)
+        };
+        let _ = store.record_read(&read, now_ms());
         to_json(&overview)
     }
 
@@ -253,18 +269,22 @@ impl Server {
             open_world_hint = false
         )
     )]
-    async fn get_entry(&self, Parameters(p): Parameters<EntryParams>) -> ToolResult {
+    async fn get_entry(
+        &self,
+        Parameters(p): Parameters<EntryParams>,
+        meta: RequestMetaObject,
+    ) -> ToolResult {
         let mut store = self.store()?;
         let entry = store.get(p.id).map_err(message)?;
         let project = self.project(None).ok();
-        self.log_read(
-            &mut store,
-            ReadKind::Get,
-            None,
-            project.as_deref(),
-            1,
-            &[p.id],
-        );
+        let hits = [p.id];
+        let read = LoggedRead {
+            project: project.as_deref(),
+            results: 1,
+            hits: &hits,
+            ..self.read(&meta, ReadKind::Get)
+        };
+        let _ = store.record_read(&read, now_ms());
         to_json(&entry)
     }
 
@@ -359,27 +379,72 @@ impl Server {
         self.project(explicit).map(Some)
     }
 
-    /// Records a read in the usage log. A read that cannot be logged still
-    /// returns its result, so the error is dropped here.
-    fn log_read(
-        &self,
-        store: &mut Store,
-        kind: ReadKind,
-        query: Option<&str>,
-        project: Option<&str>,
-        results: usize,
-        hits: &[i64],
-    ) {
-        let read = LoggedRead {
+    /// A read of this session for the usage log, with the conversation id
+    /// from the tool call's `_meta`; the caller fills in what was read. A
+    /// read that cannot be logged still returns its result, so callers drop
+    /// the error of `record_read`.
+    fn read<'a>(&self, meta: &'a RequestMetaObject, kind: ReadKind) -> LoggedRead<'a> {
+        LoggedRead {
             session: self.session.get().copied(),
             source: ReadSource::Mcp,
             kind,
-            query,
-            project,
-            results,
-            hits,
+            query: None,
+            project: None,
+            results: 0,
+            hits: &[],
+            conversation: conversation(meta),
+        }
+    }
+
+    /// Writes the session of this process before the client sends anything.
+    /// Like every usage log write, a failure is dropped.
+    fn start_session(&self, ancestors: &[ProcessInfo]) {
+        let launcher = process::launcher(ancestors);
+        let project = self.project(None).ok();
+        let start = SessionStart {
+            project: project.as_deref(),
+            launcher: launcher.name,
+            launcher_pid: launcher.pid,
+            launcher_started_at: launcher.started_at,
         };
-        let _ = store.record_read(&read, now_ms());
+        if let Ok(mut store) = self.store()
+            && let Ok(id) = store.start_session(&start, now_ms())
+        {
+            let _ = self.session.set(id);
+        }
+    }
+
+    /// Records what a request tells about the session: the client's name,
+    /// from `initialize` or the request's `_meta`, and the first tool call,
+    /// whether it succeeds or not.
+    fn note_request(&self, request: &ClientRequest, meta: &RequestMetaObject) {
+        let Some(&id) = self.session.get() else {
+            return;
+        };
+        let client = match request {
+            ClientRequest::InitializeRequest(init) => Some(init.params.client_info.name.clone()),
+            _ => meta.client_info().map(|info| info.name),
+        };
+        if let Some(client) = client
+            && !self.client_noted.swap(true, Ordering::Relaxed)
+            && let Ok(mut store) = self.store()
+        {
+            let _ = store.set_session_client(id, &client);
+        }
+        if matches!(request, ClientRequest::CallToolRequest(_))
+            && !self.call_noted.swap(true, Ordering::Relaxed)
+            && let Ok(mut store) = self.store()
+        {
+            let _ = store.set_session_first_call(id, now_ms());
+        }
+    }
+
+    fn end_session(&self) {
+        if let Some(&id) = self.session.get()
+            && let Ok(mut store) = self.store()
+        {
+            let _ = store.end_session(id, now_ms());
+        }
     }
 
     fn store(&self) -> Result<MutexGuard<'_, Store>, String> {
@@ -399,25 +464,36 @@ impl ServerHandler for Server {
             .with_server_info(Implementation::new("munin", env!("CARGO_PKG_VERSION")))
             .with_instructions(protocol::TEXT)
     }
+}
 
-    // The default handshake, plus the start of a session in the usage log.
-    async fn initialize(
+/// `Server` as rmcp runs it: every request is noted in the usage log before
+/// it is handled, `initialize` and failing tool calls included.
+struct Logged(Server);
+
+impl Service<RoleServer> for Logged {
+    async fn handle_request(
         &self,
-        request: InitializeRequestParams,
+        request: ClientRequest,
         context: RequestContext<RoleServer>,
-    ) -> Result<InitializeResult, ErrorData> {
-        context.peer.set_peer_info(request.clone());
-        let project = self.project(None).ok();
-        if let Ok(mut store) = self.store()
-            && let Ok(id) = store.start_session(
-                Some(&request.client_info.name),
-                project.as_deref(),
-                now_ms(),
-            )
-        {
-            let _ = self.session.set(id);
-        }
-        self.negotiate_initialize(&request)
+    ) -> Result<ServerResult, ErrorData> {
+        self.0.note_request(&request, &context.meta);
+        self.0.handle_request(request, context).await
+    }
+
+    async fn handle_notification(
+        &self,
+        notification: ClientNotification,
+        context: NotificationContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        self.0.handle_notification(notification, context).await
+    }
+
+    fn get_info(&self) -> ServerConfig {
+        Service::get_info(&self.0)
+    }
+
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Service::supported_protocol_versions(&self.0)
     }
 }
 
@@ -432,10 +508,12 @@ pub async fn serve(
     // Before anything else, so a signal during the handshake ends the process
     // the same way as one later.
     let mut stop = Stop::new()?;
+    let ancestors = process::ancestors();
+    server.start_session(&ancestors);
     let (stdin, stdout) = stdio();
     let (reader, writer): (Reader, Writer) = match &trace {
         Some(trace) => {
-            trace.start(&process::ancestors());
+            trace.start(&ancestors);
             (
                 Box::new(TraceRead::new(stdin, trace.clone())),
                 Box::new(TraceWrite::new(stdout, trace.clone())),
@@ -444,7 +522,7 @@ pub async fn serve(
         None => (Box::new(stdin), Box::new(stdout)),
     };
     let outcome = tokio::select! {
-        started = server.serve((reader, writer)) => match started {
+        started = Logged(server.clone()).serve((reader, writer)) => match started {
             Ok(running) => tokio::select! {
                 quit = running.waiting() => match quit {
                     Ok(QuitReason::Closed) => Ok("eof".to_owned()),
@@ -457,6 +535,9 @@ pub async fn serve(
         },
         signal = stop.next() => Ok(signal.to_owned()),
     };
+    if outcome.is_ok() {
+        server.end_session();
+    }
     if let Some(trace) = &trace {
         match &outcome {
             Ok(reason) => trace.end(reason),
@@ -492,6 +573,16 @@ impl Stop {
             _ = self.interrupt.recv() => "sigint",
         }
     }
+}
+
+/// `_meta` keys under which clients send their conversation id: OpenCode's
+/// and Codex's (whose `sessionId` carries the same value as `threadId`).
+const CONVERSATION_KEYS: [&str; 2] = ["ai.opencode/sessionID", "threadId"];
+
+fn conversation(meta: &RequestMetaObject) -> Option<&str> {
+    CONVERSATION_KEYS
+        .iter()
+        .find_map(|key| meta.0.get(*key)?.as_str())
 }
 
 fn message(err: impl Display) -> String {

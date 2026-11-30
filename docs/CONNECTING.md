@@ -16,6 +16,7 @@ start what memory holds, and records without being asked.
 - [Other clients](#other-clients)
 - [Which project an entry lands in](#which-project-an-entry-lands-in)
 - [Checking that it works](#checking-that-it-works)
+- [Tracing a client](#tracing-a-client)
 
 ---
 
@@ -314,7 +315,11 @@ This writes to `~/.pi/agent/mcp.json`:
 
 By default (`codemode`) pi does not declare MCP tools to the model at all;
 `direct` lists Munin's tools like built-in ones. pi starts the server in the
-session's directory.
+session's directory, when the session starts.
+
+The `pi-mcp-adapter` extension replaces this built-in support. With a server
+it starts lazily, Munin never runs, so `munin stat` cannot see pi; set
+`"lifecycle": "eager"` on the `munin` entry, or remove the extension.
 
 pi does not pass server instructions on to a server whose tools are direct
 (in the other modes, only their first line). Put the output of
@@ -379,3 +384,39 @@ munin list --scope all --limit 5
 Each entry shows its project. Entries under your home directory's name, or
 under one name for every project, mean the client starts the server
 elsewhere: see [Which project an entry lands in](#which-project-an-entry-lands-in).
+
+## Tracing a client
+
+When a client does not seem to reach Munin, or `munin stat` shows it oddly,
+set `MUNIN_TRACE` in the server's environment in that client's
+configuration, for example in Claude Code:
+
+```bash
+claude mcp add --scope local munin --env MUNIN_TRACE=/tmp/munin-trace.jsonl -- munin serve
+```
+
+`munin serve` then appends one JSON line per message to and from the client:
+method, id, protocol version, client name, tool name, the names of `_meta`
+and `initialize` keys, and errors. Tool arguments and the values of `_meta`
+are never written; the `sessionId` and `threadId` Codex sends appear as
+short hashes salted per file, so conversations can be told apart within one
+file. The first line of each process lists its working directory, the names
+of its environment variables, and the processes above it with their command
+lines, values that may be secrets replaced by `<redacted>`; the last says
+how it ended (`eof`, `sigterm`, `sighup`, `sigint`). Several processes can
+share one file, each line names its pid, and the file is readable by its
+owner only.
+
+What clients do differs in ways that matter here:
+
+- Claude Code keeps one server for the whole run of `claude` and sends
+  `initialize` only with `MCP_PROTOCOL_NEGOTIATION=legacy`; otherwise the
+  client's name comes in each request's `_meta`.
+- Codex and OpenCode run their servers under a background service
+  (`codex app-server`, `opencode serve --service`), not under the command
+  you type. The service keeps the environment and working directory it
+  started with, so after changing their configuration restart it from your
+  own terminal (`codex app-server daemon restart`, `opencode service
+  restart`), not from an agent's shell, whose variables it would inherit.
+
+Remove the variable when done: the file grows with every message.

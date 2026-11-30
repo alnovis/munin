@@ -1,5 +1,6 @@
 // Check that an ancestor laid out like pi keeps its environment out of the
-// trace. pi (Node) rewrites its argv as "pi" padded with NULs; a process run
+// trace and is recorded as the launcher of the session. pi (Node) rewrites
+// its argv as "pi" padded with NULs; a process run
 // with argv ["pi", "", ""] has the same bytes. libtest would read the empty
 // arguments as name filters, so this test has its own main: run plainly it is
 // the test, run with FAKE_PI set it is the fake pi that starts `munin serve`.
@@ -37,7 +38,7 @@ fn fake_pi() {
 fn test() {
     let tmp = tempfile::tempdir().unwrap();
     let trace = tmp.path().join("trace.jsonl");
-    let status = Command::new(std::env::current_exe().unwrap())
+    let mut fake = Command::new(std::env::current_exe().unwrap())
         .arg0("pi")
         .args(["", ""])
         .current_dir(tmp.path())
@@ -48,8 +49,10 @@ fn test() {
         .env("MUNIN_TRACE", &trace)
         .env_remove("MUNIN_HALF_LIFE_DAYS")
         .env_remove("MUNIN_CONFIG")
-        .status()
+        .spawn()
         .unwrap();
+    let fake_pid = fake.id();
+    let status = fake.wait().unwrap();
     assert!(status.success(), "fake pi: {status}");
 
     let text = std::fs::read_to_string(&trace).unwrap();
@@ -59,5 +62,14 @@ fn test() {
         .find(|event| event["event"] == "start")
         .expect("a start event");
     assert_eq!(start["ancestors"][0]["cmdline"], serde_json::json!(["pi"]));
+
+    // The fake pi is also the launcher the usage log records.
+    let (launcher, pid): (String, u32) = rusqlite::Connection::open(tmp.path().join("munin.db"))
+        .unwrap()
+        .query_row("SELECT launcher, launcher_pid FROM sessions", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!((launcher.as_str(), pid), ("pi", fake_pid));
     println!("argv_pi: ok");
 }

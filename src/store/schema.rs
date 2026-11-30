@@ -1,7 +1,7 @@
 /// Forward-only migrations; migration `i` brings the schema to version `i + 1`.
 /// Never edit a migration that has been released: append a new one.
 /// They run with foreign keys off, so a migration may rebuild a table.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
 
 const V1: &str = r#"
 CREATE TABLE groups (
@@ -215,6 +215,53 @@ BEGIN
 END;
 "#;
 
+// A session is written when the server process starts, with the client
+// process that launched it, and gains its client name, first tool call and
+// end once each; a read keeps the conversation id the client sent. The time
+// of this migration marks where sessions with these fields begin.
+const V4: &str = r#"
+ALTER TABLE sessions ADD COLUMN launcher TEXT;
+ALTER TABLE sessions ADD COLUMN launcher_pid INTEGER;
+ALTER TABLE sessions ADD COLUMN launcher_started_at INTEGER;
+ALTER TABLE sessions ADD COLUMN first_call_at INTEGER;
+ALTER TABLE sessions ADD COLUMN ended_at INTEGER;
+
+ALTER TABLE reads ADD COLUMN conversation TEXT;
+
+DROP TRIGGER sessions_no_update;
+
+CREATE TRIGGER sessions_write_once BEFORE UPDATE ON sessions
+WHEN NEW.id IS NOT OLD.id
+    OR NEW.started_at IS NOT OLD.started_at
+    OR NEW.project IS NOT OLD.project
+    OR NEW.launcher IS NOT OLD.launcher
+    OR NEW.launcher_pid IS NOT OLD.launcher_pid
+    OR NEW.launcher_started_at IS NOT OLD.launcher_started_at
+    OR (OLD.client IS NOT NULL AND NEW.client IS NOT OLD.client)
+    OR (OLD.first_call_at IS NOT NULL AND NEW.first_call_at IS NOT OLD.first_call_at)
+    OR (OLD.ended_at IS NOT NULL AND NEW.ended_at IS NOT OLD.ended_at)
+BEGIN
+    SELECT RAISE(ABORT, 'a session only gains client, first_call_at and ended_at, once each');
+END;
+
+CREATE TABLE schema_migrations (
+    version INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL
+) STRICT;
+
+INSERT INTO schema_migrations VALUES (4, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+
+CREATE TRIGGER schema_migrations_no_update BEFORE UPDATE ON schema_migrations
+BEGIN
+    SELECT RAISE(ABORT, 'the migration history is append-only');
+END;
+
+CREATE TRIGGER schema_migrations_no_delete BEFORE DELETE ON schema_migrations
+BEGIN
+    SELECT RAISE(ABORT, 'the migration history is append-only');
+END;
+"#;
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -339,25 +386,29 @@ mod tests {
         let mut conn = Connection::open(&path).unwrap();
         conn.pragma_update(None, "journal_mode", "WAL").unwrap();
         migrate_with(&mut conn, None, &MIGRATIONS[..2]).unwrap();
-        drop(conn);
+        migrate_with(&mut conn, Some(&path), &MIGRATIONS[..3]).unwrap();
 
-        let store = Store::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 3);
+        assert_eq!(version_and_entries(&path), (3, 3));
         let saved = copies(dir.path());
         assert_eq!(saved.len(), 1, "{saved:?}");
         assert!(saved[0].to_string_lossy().contains(".schema-2-"));
         assert_eq!(version_and_entries(&saved[0]), (2, 3));
-        assert_eq!(store.get(2).unwrap().tags, vec!["sqlite", "wal"]);
+        let tags: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM entry_tags WHERE entry_id = 2",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(tags, 2);
 
-        store
-            .conn
-            .execute_batch(
-                "INSERT INTO sessions (id, started_at, client) VALUES (1, 0, 'test');
+        conn.execute_batch(
+            "INSERT INTO sessions (id, started_at, client) VALUES (1, 0, 'test');
                  INSERT INTO reads (id, session_id, source, tool, query, results, at)
                      VALUES (1, 1, 'mcp', 'search', 'wal', 1, 0);
                  INSERT INTO read_hits VALUES (1, 2, 1);",
-            )
-            .unwrap();
+        )
+        .unwrap();
         for sql in [
             "UPDATE sessions SET client = 'x'",
             "DELETE FROM sessions",
@@ -366,19 +417,125 @@ mod tests {
             "UPDATE read_hits SET rank = 2",
             "DELETE FROM read_hits",
         ] {
-            let err = store.conn.execute(sql, []).unwrap_err();
+            let err = conn.execute(sql, []).unwrap_err();
             assert!(err.to_string().contains("append-only"), "{sql}: {err}");
         }
         assert!(
-            store
-                .conn
-                .execute(
-                    "INSERT INTO reads (source, tool, results, at) VALUES ('web', 'get', 0, 0)",
-                    []
-                )
-                .is_err(),
+            conn.execute(
+                "INSERT INTO reads (source, tool, results, at) VALUES ('web', 'get', 0, 0)",
+                []
+            )
+            .is_err(),
             "unknown source is refused"
         );
+    }
+
+    // Check the upgrade every 0.3 user makes: a schema 3 database gets a copy
+    // that still opens in schema 3, keeps its usage log, and its sessions and
+    // reads gain the new columns empty.
+    #[test]
+    fn v4_keeps_the_usage_log_and_copies_schema_3() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        v1_database(&path);
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        migrate_with(&mut conn, None, &MIGRATIONS[..3]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sessions (id, started_at, client, project) VALUES (1, 5, 'pi', 'scry');
+             INSERT INTO reads (id, session_id, source, tool, query, results, at)
+                 VALUES (1, 1, 'mcp', 'search', 'wal', 1, 6);
+             INSERT INTO read_hits VALUES (1, 2, 1);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 4);
+        let saved = copies(dir.path());
+        assert_eq!(saved.len(), 1, "{saved:?}");
+        assert!(saved[0].to_string_lossy().contains(".schema-3-"));
+        assert_eq!(version_and_entries(&saved[0]), (3, 3));
+        let sessions: i64 = Connection::open(&saved[0])
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(sessions, 1, "the copy keeps the usage log");
+
+        let row: (String, Option<String>, Option<i64>, Option<String>) = store
+            .conn
+            .query_row(
+                "SELECT s.client, s.launcher, s.ended_at, r.conversation
+                 FROM sessions s JOIN reads r ON r.session_id = s.id",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("pi".to_owned(), None, None, None));
+
+        let migrated: i64 = store
+            .conn
+            .query_row(
+                "SELECT at FROM schema_migrations WHERE version = 4",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(migrated > T0, "the migration time is now: {migrated}");
+        let err = store
+            .conn
+            .execute("UPDATE schema_migrations SET at = 0", [])
+            .unwrap_err();
+        assert!(err.to_string().contains("append-only"), "{err}");
+    }
+
+    // Check that a session gains client, first_call_at and ended_at once
+    // each, from null, and that every other column is fixed whatever it
+    // holds. The columns are read from the table, so a new one the trigger
+    // does not cover fails here.
+    #[test]
+    fn sessions_are_write_once() {
+        const WRITE_ONCE: [&str; 3] = ["client", "first_call_at", "ended_at"];
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("munin.db")).unwrap();
+        let conn = &store.conn;
+        conn.execute("INSERT INTO sessions (id, started_at) VALUES (1, 10)", [])
+            .unwrap();
+
+        for column in WRITE_ONCE {
+            let value = if column == "client" { "'pi'" } else { "20" };
+            let set = format!("UPDATE sessions SET {column} = {value} WHERE id = 1");
+            conn.execute(&set, []).unwrap();
+            for again in [
+                format!("UPDATE sessions SET {column} = NULL WHERE id = 1"),
+                format!("UPDATE sessions SET {column} = 30 WHERE id = 1"),
+            ] {
+                let err = conn.execute(&again, []).unwrap_err();
+                assert!(err.to_string().contains("once each"), "{again}: {err}");
+            }
+        }
+
+        let mut statement = conn
+            .prepare("SELECT name, type FROM pragma_table_info('sessions')")
+            .unwrap();
+        let columns: Vec<(String, String)> = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let fixed: Vec<&(String, String)> = columns
+            .iter()
+            .filter(|(name, _)| !WRITE_ONCE.contains(&name.as_str()))
+            .collect();
+        assert!(fixed.len() >= 6, "{columns:?}");
+        for (name, kind) in fixed {
+            let value = if kind == "TEXT" { "'changed'" } else { "99" };
+            let sql = format!("UPDATE sessions SET {name} = {value} WHERE id = 1");
+            let err = conn.execute(&sql, []).unwrap_err();
+            assert!(err.to_string().contains("once each"), "{sql}: {err}");
+        }
+        let err = conn.execute("DELETE FROM sessions", []).unwrap_err();
+        assert!(err.to_string().contains("append-only"), "{err}");
     }
 
     // Check that opening an old database saves one copy of it, in the old

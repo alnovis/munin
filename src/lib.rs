@@ -14,8 +14,8 @@ pub mod trace;
 pub use error::{Error, Result};
 pub use model::{Entry, Event, EventKind, Group, Kind, NewEntry, Owner, Status};
 pub use store::{
-    Brief, BriefEntry, Card, ClientSessions, Duplicate, EmptySearch, KindCounts, ListQuery, Listed,
-    LoggedRead, Options, Overview, OwnerStat, ReadCount, ReadKind, ReadSource, Review, ReviewEntry,
-    Scope, ScopeKind, SearchQuery, Section, SimilarTags, SingleUseTag, Stat, Store, TagCount,
-    TagUse, Usage, WeekCount,
+    Brief, BriefEntry, Card, ClientConversations, ClientShare, Duplicate, EmptySearch, KindCounts,
+    ListQuery, Listed, LoggedRead, Options, Overview, OwnerStat, ReadCount, ReadKind, ReadSource,
+    Review, ReviewEntry, Scope, ScopeKind, SearchQuery, Section, SessionStart, SimilarTags,
+    SingleUseTag, Stat, Store, TagCount, TagUse, Usage, WeekCount,
 };

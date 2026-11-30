@@ -49,7 +49,9 @@ MUNIN_DB=/tmp/munin-dev.db cargo run -- search hello
 ```
 
 Point `MUNIN_DB` at a scratch file while developing, so experiments stay out
-of the memory you use for real work.
+of the memory you use for real work. Without it, a debug build uses
+`~/.munin/dev.db`, not `~/.munin/munin.db`: code with a new migration never
+opens the real database unless `MUNIN_DB` names it.
 
 ## README Cover
 

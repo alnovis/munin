@@ -177,6 +177,7 @@ fn search<'a>(query: &'a str, hits: &'a [i64]) -> LoggedRead<'a> {
         project: Some("scry"),
         results: hits.len(),
         hits,
+        conversation: None,
     }
 }
 

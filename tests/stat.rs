@@ -1,7 +1,7 @@
 use munin::time::week_start_ms;
 use munin::{
-    ClientSessions, Kind, KindCounts, LoggedRead, NewEntry, Owner, ReadKind, ReadSource, Scope,
-    Store, TagCount,
+    ClientConversations, ClientShare, Kind, KindCounts, LoggedRead, NewEntry, Owner, ReadKind,
+    ReadSource, Scope, SessionStart, Store, TagCount,
 };
 
 const NOW: i64 = 1_800_000_000_000;
@@ -200,6 +200,18 @@ fn owners_in_group_scope() {
     assert_eq!(all.owners.len(), 4);
 }
 
+fn session(store: &mut Store, client: Option<&str>, project: &str, at: i64) -> i64 {
+    let start = SessionStart {
+        project: Some(project),
+        ..SessionStart::default()
+    };
+    let id = store.start_session(&start, at).unwrap();
+    if let Some(client) = client {
+        store.set_session_client(id, client).unwrap();
+    }
+    id
+}
+
 fn logged<'a>(
     session: Option<i64>,
     kind: ReadKind,
@@ -219,12 +231,13 @@ fn logged<'a>(
         project: Some(project),
         results,
         hits,
+        conversation: None,
     }
 }
 
-// Check the usage part of stat: sessions by client with those that searched,
-// searches that found nothing, the most read entries, and that reads from
-// another project or before the window stay out.
+// Check the usage part of stat: searches that found nothing, the most read
+// entries, and that reads from another project or before the window stay
+// out.
 #[test]
 fn usage_from_the_log() {
     let mut store = Store::open_in_memory().unwrap();
@@ -235,19 +248,11 @@ fn usage_from_the_log() {
         .append(&entry("scry", Kind::Note, "flaky", &[]), NOW)
         .unwrap();
 
-    let searched = store
-        .start_session(Some("claude-code"), Some("scry"), NOW)
-        .unwrap();
-    store
-        .start_session(Some("claude-code"), Some("scry"), NOW)
-        .unwrap();
-    store.start_session(None, Some("scry"), NOW).unwrap();
-    store
-        .start_session(Some("codex"), Some("other"), NOW)
-        .unwrap();
-    let old = store
-        .start_session(Some("cursor"), Some("scry"), NOW - 100 * DAY)
-        .unwrap();
+    let searched = session(&mut store, Some("claude-code"), "scry", NOW);
+    session(&mut store, Some("claude-code"), "scry", NOW);
+    session(&mut store, None, "scry", NOW);
+    session(&mut store, Some("codex"), "other", NOW);
+    let old = session(&mut store, Some("cursor"), "scry", NOW - 100 * DAY);
 
     for read in [
         logged(Some(searched), ReadKind::Search, "scry", 2, &[a, b]),
@@ -269,26 +274,137 @@ fn usage_from_the_log() {
         .unwrap();
 
     let usage = store.stat(Some("scry"), None, NOW).unwrap().usage;
-    assert_eq!(
-        usage.sessions,
-        vec![
-            ClientSessions {
-                client: Some("claude-code".to_owned()),
-                sessions: 2,
-                searched: 1
-            },
-            ClientSessions {
-                client: None,
-                sessions: 1,
-                searched: 0
-            },
-        ]
-    );
     assert_eq!((usage.searches, usage.empty_searches), (3, 2));
     let read: Vec<(i64, i64)> = usage.most_read.iter().map(|r| (r.id, r.reads)).collect();
     assert_eq!(read, vec![(b, 2), (a, 1)]);
 
     let all = store.stat(None, Some(&Scope::All), NOW).unwrap().usage;
-    assert_eq!(all.sessions.len(), 3, "codex comes in, cursor is too old");
     assert_eq!(all.most_read[0].reads, 2);
+}
+
+// A schema 4 session: launcher and client as given, then the first call and
+// the end at these offsets from its start, when given.
+fn run(
+    store: &mut Store,
+    who: (Option<&str>, Option<&str>),
+    started: i64,
+    first_call: Option<i64>,
+    ended: Option<i64>,
+) -> i64 {
+    let start = SessionStart {
+        project: Some("scry"),
+        launcher: who.0,
+        ..SessionStart::default()
+    };
+    let id = store.start_session(&start, started).unwrap();
+    if let Some(client) = who.1 {
+        store.set_session_client(id, client).unwrap();
+    }
+    if let Some(after) = first_call {
+        store.set_session_first_call(id, started + after).unwrap();
+    }
+    if let Some(after) = ended {
+        store.end_session(id, started + after).unwrap();
+    }
+    id
+}
+
+// A search over MCP in `session`, with the conversation id the client sent.
+fn mcp_search(store: &mut Store, session: i64, conversation: Option<&str>, at: i64) {
+    let read = LoggedRead {
+        conversation,
+        ..logged(Some(session), ReadKind::Search, "scry", 1, &[])
+    };
+    store.record_read(&read, at).unwrap();
+}
+
+// Check how often the agent searched, per client: only closed sessions since
+// the migration count, probes and open sessions do not, an idle one counts as
+// aborted, command-line searches do not make a session searched, a session
+// with no launcher goes by the name it reported (codex-mcp-client is Codex),
+// and Codex and OpenCode give only the conversations that searched.
+#[test]
+fn searched_per_client() {
+    const MIN: i64 = 60_000;
+    let mut store = Store::open_in_memory().unwrap();
+    let t0 = munin::time::now_ms();
+    let claude = (Some("claude-code"), Some("claude-code"));
+
+    let done = run(&mut store, claude, t0, Some(MIN), Some(10 * MIN));
+    mcp_search(&mut store, done, None, t0 + MIN);
+    run(&mut store, claude, t0, None, Some(MIN / 2));
+    let idle = run(&mut store, claude, t0, None, None);
+    let cli = LoggedRead {
+        session: Some(idle),
+        ..logged(None, ReadKind::Search, "scry", 0, &[])
+    };
+    store.record_read(&cli, t0 + MIN).unwrap();
+    run(&mut store, claude, t0 + 119 * MIN, None, None);
+    run(&mut store, claude, t0 - DAY, Some(MIN), Some(2 * MIN));
+    run(
+        &mut store,
+        (Some("pi"), Some("pi")),
+        t0,
+        None,
+        Some(5 * MIN),
+    );
+    let other = run(&mut store, (None, None), t0, Some(MIN), Some(2 * MIN));
+    mcp_search(&mut store, other, None, t0 + MIN);
+
+    let unnamed = run(
+        &mut store,
+        (None, Some("codex-mcp-client")),
+        t0,
+        Some(0),
+        None,
+    );
+    mcp_search(&mut store, unnamed, Some("th-1"), t0);
+    mcp_search(&mut store, unnamed, Some("th-1"), t0 + 1);
+    let codex = run(&mut store, (Some("codex"), None), t0, Some(0), Some(MIN));
+    mcp_search(&mut store, codex, Some("th-2"), t0);
+    let opencode = run(&mut store, (Some("opencode"), None), t0, Some(0), None);
+    mcp_search(&mut store, opencode, Some("ses_a"), t0);
+
+    let usage = store
+        .stat(Some("scry"), None, t0 + 120 * MIN)
+        .unwrap()
+        .usage;
+    let since = usage.searched_since_ms.unwrap();
+    assert!(since <= t0 && since > t0 - DAY, "{since} vs {t0}");
+    assert_eq!(
+        usage.shares,
+        vec![
+            ClientShare {
+                client: "claude-code".to_owned(),
+                sessions: 2,
+                searched: 1,
+                aborted: 1
+            },
+            ClientShare {
+                client: "pi".to_owned(),
+                sessions: 1,
+                searched: 0,
+                aborted: 0
+            },
+            ClientShare {
+                client: "unknown".to_owned(),
+                sessions: 1,
+                searched: 1,
+                aborted: 0
+            },
+        ]
+    );
+    assert_eq!(
+        usage.conversations,
+        vec![
+            ClientConversations {
+                client: "codex".to_owned(),
+                searched: 2
+            },
+            ClientConversations {
+                client: "opencode".to_owned(),
+                searched: 1
+            },
+        ]
+    );
 }

@@ -246,25 +246,39 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
     }
 
     let usage = &stat.usage;
-    if usage.sessions.is_empty() && usage.searches == 0 && usage.most_read.is_empty() {
+    let any_client = !usage.shares.is_empty() || !usage.conversations.is_empty();
+    if !any_client && usage.searches == 0 && usage.most_read.is_empty() {
         out.push_str("\nusage log (last 8 weeks): nothing logged yet\n");
         return out;
     }
     out.push_str("\nusage log (last 8 weeks)\n");
-    if !usage.sessions.is_empty() {
-        let clients: Vec<String> = usage
-            .sessions
-            .iter()
-            .map(|c| {
-                format!(
-                    "{} {}, {} with a search",
-                    c.client.as_deref().unwrap_or("unknown"),
-                    c.sessions,
-                    c.searched
-                )
-            })
-            .collect();
-        let _ = writeln!(out, "  sessions   {}", clients.join("; "));
+    if let Some(since) = usage.searched_since_ms
+        && any_client
+    {
+        let _ = writeln!(out, "  searched   since {}, per client:", date(since));
+        for s in &usage.shares {
+            let aborted = if s.aborted > 0 {
+                format!(", {} aborted", s.aborted)
+            } else {
+                String::new()
+            };
+            let _ = writeln!(
+                out,
+                "    {} ({}): {} of {} sessions{aborted}",
+                client_label(&s.client),
+                client_unit(&s.client),
+                s.searched,
+                s.sessions
+            );
+        }
+        for c in &usage.conversations {
+            let _ = writeln!(
+                out,
+                "    {} (per conversation): {} conversations with a search",
+                client_label(&c.client),
+                c.searched
+            );
+        }
     }
     let _ = writeln!(
         out,
@@ -442,6 +456,24 @@ fn more<T>(out: &mut String, section: &Section<T>) {
             "  ... and {} more; raise --limit to see them",
             section.total - section.items.len()
         );
+    }
+}
+
+fn client_label(client: &str) -> &str {
+    match client {
+        "claude-code" => "Claude Code",
+        "codex" => "Codex",
+        "opencode" => "OpenCode",
+        other => other,
+    }
+}
+
+/// What one session is for a client whose share `stat` shows.
+fn client_unit(client: &str) -> &'static str {
+    match client {
+        "claude-code" => "per run",
+        "pi" => "per conversation",
+        _ => "per server process, unverified",
     }
 }
 

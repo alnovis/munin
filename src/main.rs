@@ -616,6 +616,7 @@ fn log_read(
         project,
         results,
         hits,
+        conversation: None,
     };
     let _ = store.record_read(&read, now_ms());
 }

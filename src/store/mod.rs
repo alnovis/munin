@@ -13,10 +13,10 @@ pub use search::{
     SearchQuery, TagUse,
 };
 pub use stat::{
-    ClientSessions, FADING_BELOW, OwnerStat, ReadCount, STAT_MOST_READ, STAT_TOP_TAGS, STAT_WEEKS,
-    Stat, TagCount, Usage, WeekCount,
+    ClientConversations, ClientShare, FADING_BELOW, IDLE_CLOSE_MS, OwnerStat, PROBE_MS, ReadCount,
+    STAT_MOST_READ, STAT_TOP_TAGS, STAT_WEEKS, Stat, TagCount, Usage, WeekCount, client_of,
 };
-pub use usage::{LoggedRead, ReadKind, ReadSource};
+pub use usage::{LoggedRead, ReadKind, ReadSource, SessionStart};
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

@@ -25,7 +25,17 @@ pub fn config_path(env_config: Option<OsString>, home: Option<OsString>) -> Resu
     Ok(PathBuf::from(home).join(".munin").join("config.toml"))
 }
 
-/// `MUNIN_DB` when set and non-empty, otherwise `~/.munin/munin.db`.
+/// The database file under `~/.munin` when `MUNIN_DB` is not set. A debug
+/// build uses its own, so it reaches the real database only when `MUNIN_DB`
+/// names it.
+pub const DEFAULT_DB_FILE: &str = if cfg!(debug_assertions) {
+    "dev.db"
+} else {
+    "munin.db"
+};
+
+/// `MUNIN_DB` when set and non-empty, otherwise `~/.munin/` +
+/// [`DEFAULT_DB_FILE`].
 pub fn db_path(env_db: Option<OsString>, home: Option<OsString>) -> Result<PathBuf> {
     if let Some(path) = env_db.filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(path));
@@ -36,7 +46,7 @@ pub fn db_path(env_db: Option<OsString>, home: Option<OsString>) -> Result<PathB
             format!("HOME is not set; set {ENV_DB} to a file path"),
         )
     })?;
-    Ok(PathBuf::from(home).join(".munin").join("munin.db"))
+    Ok(PathBuf::from(home).join(".munin").join(DEFAULT_DB_FILE))
 }
 
 pub fn options(half_life_days: Option<String>) -> Result<Options> {
@@ -65,8 +75,18 @@ mod tests {
     #[test]
     fn db_path_defaults_under_home() {
         let path = db_path(Some("".into()), Some("/home/u".into())).unwrap();
-        assert_eq!(path, PathBuf::from("/home/u/.munin/munin.db"));
+        assert_eq!(path, PathBuf::from("/home/u/.munin").join(DEFAULT_DB_FILE));
         assert!(db_path(None, None).is_err());
+    }
+
+    #[test]
+    fn debug_build_defaults_to_its_own_database() {
+        let expected = if cfg!(debug_assertions) {
+            "dev.db"
+        } else {
+            "munin.db"
+        };
+        assert_eq!(DEFAULT_DB_FILE, expected);
     }
 
     #[test]

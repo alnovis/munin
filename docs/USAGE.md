@@ -154,11 +154,26 @@ half-life), entries recorded in each of the last 8 weeks, and tag use. With
 no entries after a change to the agent setup is the first sign that agents
 stopped recording.
 
-It also shows the usage log for the same 8 weeks: sessions by client and how
-many of them searched at least once, searches that found nothing, and the
-entries read most often. A session is one run of `munin serve`; Claude Code
-starts one per conversation. Few sessions with a search means agents do not
-look before they work, whatever memory holds.
+It also shows the usage log for the same 8 weeks: searches that found
+nothing, the entries read most often, and, per client, how often the agent
+searched before it worked. Few searches means agents do not look first,
+whatever memory holds. What one unit is depends on the client:
+
+| Client | Unit | Shown as |
+|--------|------|----------|
+| Claude Code | one run of `claude`; `/clear` keeps it | searched in N of M sessions |
+| pi | one conversation | searched in N of M sessions |
+| Codex, OpenCode | one conversation | N conversations with a search |
+| any other | one run of `munin serve` (unverified) | searched in N of M sessions |
+
+Codex starts Munin only when a conversation first calls it, and OpenCode
+keeps one server for every conversation, so a conversation that never
+searched is invisible to Munin: for them `stat` gives a count, not a share.
+A session counts once it has ended, or after 30 minutes without activity
+(then shown as aborted); one shorter than a minute without a tool call, such
+as `claude mcp list`, does not count. Only searches the agent made over MCP
+count, not those of hooks or the command line. The figures start with the
+upgrade to 0.4 (`since <date>`): older sessions lack what they need.
 
 `munin review` lists what needs a look, up to `--limit` items per section
 (default 20):
@@ -182,10 +197,14 @@ only and refuse `--json`: their output may change in any release.
 
 Searches, reads of one entry (`get_entry`, `munin show`), lists and briefs
 are logged into the database itself: what was read, when, by which session
-and client, the query text, and which entries a search returned. Nothing
-leaves the machine, the log never changes what a search returns, and a read
-that cannot be logged still returns its result. The log is append-only and
-is not pruned; about 10 MB a year at 100 searches a day.
+and client, the query text, the conversation id Codex and OpenCode send with
+a tool call, and which entries a search returned. A session is written when
+`munin serve` starts, with the client process that launched it, and records
+its first tool call and its end. Command lines and environment variables
+are never stored. Nothing leaves the machine, the log never changes what a
+search returns, and a read that cannot be logged still returns its result.
+The log is append-only and is not pruned; about 10 MB a year at 100
+searches a day.
 
 ## Command line
 
@@ -240,10 +259,11 @@ not found, conflict), 2 on a malformed command line.
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `MUNIN_DB` | `~/.munin/munin.db` | Database file; created with its directory on first use |
+| `MUNIN_DB` | `~/.munin/munin.db` | Database file; created with its directory on first use. A debug build uses `~/.munin/dev.db` |
 | `MUNIN_PROJECT` | git root or directory name | Current project |
 | `MUNIN_HALF_LIFE_DAYS` | `30` | Age at which `bugfix` and `note` lose half their weight |
 | `MUNIN_CONFIG` | `~/.munin/config.toml` | Optional config file; today it holds [task number formats](#task-number-formats) |
+| `MUNIN_TRACE` | not set | File `munin serve` traces its messages to; see [docs/CONNECTING.md](CONNECTING.md#tracing-a-client) |
 
 ## Tasks
 

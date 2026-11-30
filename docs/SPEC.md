@@ -94,23 +94,56 @@ Munin records which entries are read, so `munin stat` and `munin review`
 searched for without finding anything. The log stays in the same local
 file; nothing leaves the machine.
 
-- `sessions`: one row per `munin serve` process, written when the client
-  sends `initialize`: id, start time, the client's name from `clientInfo`,
-  and the project resolved from the server's working directory (null when
-  it does not resolve). A session is therefore the lifetime of one server
-  process. Claude Code starts one per conversation; a client that keeps one
-  server for many conversations makes a session span all of them.
+- `sessions`: one row per `munin serve` process, written when the process
+  starts: id, start time, and the project resolved from the server's
+  working directory (null when it does not resolve). Then:
+  - `launcher`: the nearest ancestor process recognised as a client by the
+    base name of its first argument (`claude` -> `claude-code`, `codex`,
+    `opencode`, `pi`), null when none is; `launcher_pid` and
+    `launcher_started_at` (Unix seconds) are those of that ancestor, or of
+    the direct parent when none is recognised. Command lines are never
+    stored.
+  - `client`: the name the client reports over the protocol, from
+    `clientInfo` in `initialize` or from
+    `io.modelcontextprotocol/clientInfo` in the `_meta` of a request,
+    whichever comes first; null until then.
+  - `first_call_at`: when the first `tools/call` arrived, whether it
+    succeeded or not; `tools/list` and other requests do not count.
+  - `ended_at`: when the process ended on end of input or on SIGTERM,
+    SIGHUP or SIGINT; null when it was killed or crashed.
+
+  A session is the lifetime of one server process, and what that covers
+  depends on the client:
+  - Claude Code: one run of `claude`; `/clear` keeps the process.
+  - pi with its built-in MCP support: one conversation; `/new` starts a new
+    process. With `pi-mcp-adapter` and a lazy server Munin never starts,
+    so pi's use of it is not seen; `"lifecycle": "eager"` starts it (see
+    docs/CONNECTING.md).
+  - Codex: one conversation (thread), started by its first tool call, under
+    the Codex app-server rather than the `codex` command. A conversation
+    that never calls Munin has no session.
+  - OpenCode: every conversation the background service runs, until the
+    service stops; the service starts it, not the `opencode` command.
 - `reads`: one row per read: id, session (null outside `munin serve`),
   source (`mcp` or `cli`), what was read (`search`, `get`, `list`, `brief`),
   the query text for `search`, the current project, the number of results,
-  and the time. The task lookup of the prompt hook is a `cli` search.
+  the time, and the conversation id the client sent in the `_meta` of the
+  request under a known key (`ai.opencode/sessionID` from OpenCode,
+  `threadId` from Codex), null otherwise. The task lookup of the prompt
+  hook is a `cli` search.
 - `read_hits`: for `search`, every returned entry with its rank (1 first);
   for `get`, the one entry read. `list` and `brief` record no hits: being
   shown in an overview is not a sign that an entry was used.
 
+A fourth table, `schema_migrations`, holds the version and time of each
+migration from schema 4 on; `munin stat` starts its per-client figures at
+the migration to schema 4.
+
 `munin tags`, `munin stat` and `munin review` are not logged. Like `events`,
-the three tables are append-only and refuse updates and deletes; nothing
-prunes them. A search writes one row and up to 15 hits, so 100 searches a
+`reads` and `read_hits` are append-only and refuse updates and deletes.
+`sessions` refuses deletes, and updates other than setting `client`,
+`first_call_at` or `ended_at` once, from null. `schema_migrations` is
+append-only too. Nothing prunes these tables. A search writes one row and up to 15 hits, so 100 searches a
 day add about 10 MB a year; the database size is shown by `munin stat`.
 
 Logging never changes a result: ranking does not use the log, and every tool
@@ -265,11 +298,35 @@ Both share these definitions:
   used tags;
 - with `--scope all` or a group, one line per owner (project or group):
   active entries and the date of the newest one;
-- from the usage log (section 3.1), for the last 8 weeks: sessions by
-  client and how many of them searched at least once, searches that
-  returned nothing, and the 5 entries read most often with `get`. Sessions
-  are counted by the project they started in, reads by the current project
-  of the call.
+- from the usage log (section 3.1), for the last 8 weeks: searches that
+  returned nothing, the 5 entries read most often with `get`, and, per
+  client, how often the agent searched. Sessions are counted by the
+  project they started in, reads by the current project of the call.
+
+  How often the agent searched counts only sessions written by schema 4 or
+  later; older rows lack what it needs, so the line says
+  `since <date of the migration>`. A session searched when it has at least
+  one `search` read with source `mcp`; command-line reads, those of the
+  hooks included, never count. Each client gets its own line naming its
+  unit; there is no figure across clients. A session belongs to the client
+  in its `launcher`; when that is null, to the name it reported over the
+  protocol, read as `claude-code` -> Claude Code, `codex-mcp-client` ->
+  Codex, `opencode` -> OpenCode, `pi` -> pi, any other name as itself; and
+  to `unknown` when it reported none.
+  - Claude Code (per run), pi (per conversation) and every other client
+    (per server process, unverified): closed sessions and how many of them
+    searched. A session is closed when it has `ended_at`, or when more than
+    30 minutes have passed since its last activity, the latest of its
+    start, its first call and its reads; one closed without `ended_at` is
+    counted and shown as aborted. A session still in use but idle that
+    long is closed only for that run, since `munin stat` works it out again
+    each time. A session shorter than 60 seconds with no `first_call_at` is
+    a probe, such as `claude mcp list` or `pi mcp list`, and is not
+    counted.
+  - Codex and OpenCode (per conversation): only the number of
+    conversations, by conversation id, that searched. A conversation that
+    never calls Munin is not visible to it, so there is no share, and the
+    probe rule does not apply.
 
 `munin review` lists, in this order, up to `--limit` items per section
 (default 20, maximum 200), each with the ids involved:
@@ -296,8 +353,10 @@ not a check.
 
 ## 7. Storage and configuration
 
-- Database: `$MUNIN_DB` if set, otherwise `~/.munin/munin.db`. The directory
-  and the file are created on first use.
+- Database: `$MUNIN_DB` if set, otherwise `~/.munin/munin.db`. A debug
+  build (`cargo build` without `--release`) uses `~/.munin/dev.db` instead,
+  so it opens the real database only when `MUNIN_DB` names it. The
+  directory and the file are created on first use.
 - Project: resolved per call, first match wins:
   1. the `project` argument of the call;
   2. `$MUNIN_PROJECT`;
