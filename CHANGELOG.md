@@ -11,9 +11,14 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 ### Added
 - `MUNIN_TRACE=<file>` makes `munin serve` write one JSON line per message
   to and from the client -- method, protocol version, client and tool name,
-  never tool arguments -- and the processes that started it, with values in
-  their command lines that may be secrets redacted. For finding out why a
-  client does not connect; the file is readable by its owner only
+  the names of `_meta` and `initialize` keys, never tool arguments -- and,
+  at start, its working directory, the names of its environment variables
+  and the processes that started it, with values in their command lines
+  that may be secrets redacted. The `sessionId` and `threadId` that Codex
+  sends in `_meta` are written as short hashes salted per trace file, so
+  conversations can be told apart within one file without their ids. For
+  finding out why a client does not connect; the file is readable by its
+  owner only
 
 ## [0.3.0] - 2026-12-01
 

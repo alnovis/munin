@@ -119,6 +119,13 @@ fn traces_a_session_with_initialize() {
     assert_eq!(start.len(), 1);
     assert_eq!(start[0]["ancestors"][0]["pid"], std::process::id());
     assert!(start[0]["ancestors"][0]["started_at"].is_i64());
+    let cwd = Path::new(start[0]["cwd"].as_str().unwrap());
+    assert_eq!(
+        cwd.canonicalize().unwrap(),
+        path.parent().unwrap().canonicalize().unwrap()
+    );
+    let env = start[0]["env"].as_array().unwrap();
+    assert!(env.contains(&json!("MUNIN_PROJECT")), "{env:?}");
 
     let incoming = events(&trace, "in");
     let methods: Vec<&str> = incoming
@@ -136,6 +143,16 @@ fn traces_a_session_with_initialize() {
     );
     assert_eq!(incoming[0]["protocol"], "2025-06-18");
     assert_eq!(incoming[0]["client"]["name"], "trace-test");
+    assert_eq!(
+        incoming[0]["params_keys"],
+        json!([
+            "capabilities",
+            "clientInfo",
+            "clientInfo.name",
+            "clientInfo.version",
+            "protocolVersion"
+        ])
+    );
     assert_eq!(incoming[3]["tool"], "search_memory");
 
     let negotiated: Vec<&Value> = events(&trace, "out")
@@ -152,6 +169,7 @@ fn traces_a_session_with_initialize() {
 
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("secret words"), "tool arguments stay out");
+    assert!(!text.contains("scry"), "environment values stay out");
     let mode = std::fs::metadata(&path).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
 }
@@ -181,6 +199,7 @@ fn traces_requests_without_initialize_and_refusals() {
     let incoming = events(&trace, "in");
     assert_eq!(incoming[0]["protocol"], "2026-07-28");
     assert_eq!(incoming[0]["client"]["name"], "inline-test");
+    assert_eq!(incoming[0]["meta_keys"].as_array().unwrap().len(), 3);
     let errors: Vec<&Value> = events(&trace, "out")
         .into_iter()
         .filter(|e| e.get("error_code").is_some())
