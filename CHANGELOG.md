@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
 ### Fixed
 - `munin stat` agrees nouns with their numbers: `1 of 1 session`,
   `read 1 time`, `1 conversation with a search`, `1 active entry without
