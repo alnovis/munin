@@ -192,13 +192,21 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
     );
     let _ = writeln!(
         out,
-        "fading    {} of {} bugfix and note entries are older than one half-life",
-        stat.fading, stat.decaying
+        "fading    {} of {} {} older than one half-life",
+        count(
+            stat.fading,
+            "bugfix and note entry",
+            "bugfix and note entries"
+        ),
+        stat.decaying,
+        if stat.fading == 1 { "is" } else { "are" }
     );
     let _ = writeln!(
         out,
-        "tags      {} in use, {} used once, {} active entries without tags",
-        stat.tags_in_use, stat.single_use_tags, stat.untagged
+        "tags      {} in use, {} used once, {} without tags",
+        stat.tags_in_use,
+        stat.single_use_tags,
+        count(stat.untagged, "active entry", "active entries")
     );
     if !stat.top_tags.is_empty() {
         let top: Vec<String> = stat
@@ -264,19 +272,19 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
             };
             let _ = writeln!(
                 out,
-                "    {} ({}): {} of {} sessions{aborted}",
+                "    {} ({}): {} of {}{aborted}",
                 client_label(&s.client),
                 client_unit(&s.client),
                 s.searched,
-                s.sessions
+                count(s.sessions, "session", "sessions")
             );
         }
         for c in &usage.conversations {
             let _ = writeln!(
                 out,
-                "    {} (per conversation): {} conversations with a search",
+                "    {} (per conversation): {} with a search",
                 client_label(&c.client),
-                c.searched
+                count(c.searched, "conversation", "conversations")
             );
         }
     }
@@ -289,8 +297,10 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
         let label = if i == 0 { "most read" } else { "" };
         let _ = writeln!(
             out,
-            "  {label:9}  m#{} read {} times: {}",
-            read.id, read.reads, read.summary
+            "  {label:9}  m#{} read {}: {}",
+            read.id,
+            count(read.reads, "time", "times"),
+            read.summary
         );
     }
     out
@@ -459,6 +469,12 @@ fn more<T>(out: &mut String, section: &Section<T>) {
     }
 }
 
+/// `n` with the form of the noun that agrees with it: `1 session`,
+/// `0 sessions`, `2 sessions`.
+fn count(n: i64, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 fn client_label(client: &str) -> &str {
     match client {
         "claude-code" => "Claude Code",
@@ -499,4 +515,16 @@ pub fn groups(groups: &[Group]) -> String {
         let _ = writeln!(out, "{}: {}", group.name, group.members.join(", "));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn count_agrees_with_the_number() {
+        assert_eq!(count(1, "session", "sessions"), "1 session");
+        assert_eq!(count(0, "session", "sessions"), "0 sessions");
+        assert_eq!(count(2, "time", "times"), "2 times");
+    }
 }
