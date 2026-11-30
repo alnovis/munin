@@ -131,18 +131,20 @@ fn supersede_and_retract_show_in_history() {
         "--summary",
         "retry five times",
         "--supersedes",
-        &old.to_string(),
+        &format!("m#{old}"),
     ]);
     let wrong = sb.add(&["--kind", "note", "--summary", "retry is free"]);
     sb.ok(&[
         "retract",
-        &wrong.to_string(),
+        &format!("#{wrong}"),
         "--reason",
         "it costs a request",
     ]);
+    let (_, err) = sb.fail(&["show", "m#x"]);
+    assert!(err.contains("write 387, #387 or m#387"), "{err}");
 
     let shown = sb.ok(&["show", &old.to_string()]);
-    assert!(shown.contains(&format!("superseded by #{new}")), "{shown}");
+    assert!(shown.contains(&format!("superseded by m#{new}")), "{shown}");
     let shown = sb.ok(&["show", &wrong.to_string()]);
     assert!(shown.contains("retracted: it costs a request"), "{shown}");
 
@@ -354,7 +356,7 @@ fn stat_and_review() {
     assert!(review.contains("possible duplicates (1)"), "{review}");
     assert!(
         review.contains(&format!(
-            "munin retract {second} --reason \"duplicate of #{first}\""
+            "munin retract {second} --reason \"duplicate of m#{first}\""
         )),
         "{review}"
     );
@@ -393,7 +395,7 @@ fn cli_reads_are_logged() {
         .write_all(input.to_string().as_bytes())
         .unwrap();
     let out = hook.wait_with_output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("#{id}")));
+    assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("m#{id}")));
 
     let conn = rusqlite::Connection::open(&sb.db).unwrap();
     let mut stmt = conn

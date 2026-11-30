@@ -56,7 +56,11 @@ enum Command {
         limit: Option<usize>,
     },
     /// Show one entry with its chain and events
-    Show { id: i64 },
+    Show {
+        /// 387, #387 or m#387
+        #[arg(value_parser = entry_id)]
+        id: i64,
+    },
     /// Record a new entry
     Add {
         /// decision, architecture, bugfix, note or howto
@@ -73,8 +77,8 @@ enum Command {
         /// Repeat for several tags, at most 6
         #[arg(long = "tag")]
         tags: Vec<String>,
-        /// Id of the entry this one replaces
-        #[arg(long)]
+        /// Id of the entry this one replaces: 387, #387 or m#387
+        #[arg(long, value_parser = entry_id)]
         supersedes: Option<i64>,
         /// Current project [env: MUNIN_PROJECT] [default: git root or directory name]
         #[arg(long)]
@@ -85,6 +89,8 @@ enum Command {
     },
     /// Mark an entry as wrong; it stays readable
     Retract {
+        /// 387, #387 or m#387
+        #[arg(value_parser = entry_id)]
         id: i64,
         #[arg(long)]
         reason: String,
@@ -396,11 +402,11 @@ fn run(cli: Cli) -> CliResult<()> {
                 },
                 now_ms(),
             )?;
-            emit(json, &store.get(id)?, |e| format!("added #{}\n", e.id))
+            emit(json, &store.get(id)?, |e| format!("added m#{}\n", e.id))
         }
         Command::Retract { id, reason } => {
             store.retract(id, &reason, now_ms())?;
-            emit(json, &store.get(id)?, |e| format!("retracted #{}\n", e.id))
+            emit(json, &store.get(id)?, |e| format!("retracted m#{}\n", e.id))
         }
         Command::Tags {
             scope,
@@ -619,6 +625,18 @@ fn log_read(
         conversation: None,
     };
     let _ = store.record_read(&read, now_ms());
+}
+
+/// An entry id as it may be typed: `387`, `#387`, or `m#387` as Munin prints
+/// it.
+fn entry_id(raw: &str) -> Result<i64, String> {
+    let digits = raw
+        .strip_prefix("m#")
+        .or_else(|| raw.strip_prefix('#'))
+        .unwrap_or(raw);
+    digits
+        .parse()
+        .map_err(|_| format!("{raw:?} is not an entry id; write 387, #387 or m#387"))
 }
 
 fn task_patterns() -> CliResult<TaskPatterns> {

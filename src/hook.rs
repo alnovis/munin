@@ -34,7 +34,11 @@ pub fn prompt(
     for (id, cards) in &found {
         let _ = writeln!(out, "{}:", id.tag);
         for c in cards {
-            let _ = write!(out, "  #{} {} ({}), {}d", c.id, c.kind, c.owner, c.age_days);
+            let _ = write!(
+                out,
+                "  m#{} {} ({}), {}d",
+                c.id, c.kind, c.owner, c.age_days
+            );
             if c.status != crate::Status::Active {
                 let _ = write!(out, " [{}]", c.status);
             }
@@ -362,11 +366,11 @@ mod tests {
         .unwrap();
         assert!(out.contains("abc-1:\n"), "{out}");
         assert!(
-            out.contains("#7 bugfix (project scry), 3d: [ABC-1] cache miss"),
+            out.contains("m#7 bugfix (project scry), 3d: [ABC-1] cache miss"),
             "{out}"
         );
         assert!(
-            out.contains("#5 bugfix (project scry), 3d [retracted]: [ABC-1] first guess"),
+            out.contains("m#5 bugfix (project scry), 3d [retracted]: [ABC-1] first guess"),
             "{out}"
         );
         assert!(

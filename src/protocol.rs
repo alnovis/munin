@@ -52,6 +52,9 @@ WHEN an entry turns out outdated, append the replacement with
 supersedes: <old id>. When an entry is simply wrong, call retract_memory with
 the reason. Entries are never edited or deleted.
 
+Refer to an entry in text as m#387, as Munin prints it: a bare #387 reads as
+a GitHub issue.
+
 DO NOT record secrets, credentials or personal data, or anything the code and
 git history already say.
 ";

@@ -20,7 +20,7 @@ pub fn listed(listed: &[Listed]) -> String {
         }
         let _ = write!(
             out,
-            "#{}  {}  {}  {}d",
+            "m#{}  {}  {}  {}d",
             item.id, item.kind, item.owner, item.age_days
         );
         if item.status != Status::Active {
@@ -31,7 +31,7 @@ pub fn listed(listed: &[Listed]) -> String {
             let _ = writeln!(out, "    tags: {}", item.tags.join(", "));
         }
         if let Some(next) = item.superseded_by {
-            let _ = writeln!(out, "    superseded by #{next}");
+            let _ = writeln!(out, "    superseded by m#{next}");
         }
     }
     out
@@ -71,7 +71,7 @@ pub fn brief(brief: &Brief) -> String {
     if !brief.durable.is_empty() {
         out.push_str("Newest decisions and architecture:\n");
         for e in &brief.durable {
-            let _ = writeln!(out, "  #{} {} ({}): {}", e.id, e.kind, e.owner, e.summary);
+            let _ = writeln!(out, "  m#{} {} ({}): {}", e.id, e.kind, e.owner, e.summary);
         }
     }
     out.push_str(
@@ -95,7 +95,7 @@ pub fn cards(cards: &[Card]) -> String {
         }
         let _ = write!(
             out,
-            "#{}  {}  {}  {}d",
+            "m#{}  {}  {}  {}d",
             card.id, card.kind, card.owner, card.age_days
         );
         if card.status != Status::Active {
@@ -106,7 +106,7 @@ pub fn cards(cards: &[Card]) -> String {
             let _ = writeln!(out, "    tags: {}", card.tags.join(", "));
         }
         if let Some(next) = card.superseded_by {
-            let _ = writeln!(out, "    superseded by #{next}");
+            let _ = writeln!(out, "    superseded by m#{next}");
         }
     }
     out
@@ -114,17 +114,17 @@ pub fn cards(cards: &[Card]) -> String {
 
 pub fn entry(entry: &Entry) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "#{}  {}  {}", entry.id, entry.kind, entry.status);
+    let _ = writeln!(out, "m#{}  {}  {}", entry.id, entry.kind, entry.status);
     let _ = writeln!(out, "owner:   {}", entry.owner);
     let _ = writeln!(out, "created: {}", format_utc(entry.created_at));
     if !entry.tags.is_empty() {
         let _ = writeln!(out, "tags:    {}", entry.tags.join(", "));
     }
     if let Some(old) = entry.supersedes {
-        let _ = writeln!(out, "supersedes #{old}");
+        let _ = writeln!(out, "supersedes m#{old}");
     }
     if let Some(next) = entry.superseded_by {
-        let _ = writeln!(out, "superseded by #{next}");
+        let _ = writeln!(out, "superseded by m#{next}");
     }
     let _ = writeln!(out, "\n{}", entry.summary);
     if !entry.body.is_empty() {
@@ -136,7 +136,7 @@ pub fn entry(entry: &Entry) -> String {
             let _ = write!(out, "  {}  ", format_utc(event.at));
             match (event.kind, event.related, &event.reason) {
                 (EventKind::Superseded, Some(next), _) => {
-                    let _ = writeln!(out, "superseded by #{next}");
+                    let _ = writeln!(out, "superseded by m#{next}");
                 }
                 (EventKind::Retracted, _, Some(reason)) => {
                     let _ = writeln!(out, "retracted: {reason}");
@@ -289,7 +289,7 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
         let label = if i == 0 { "most read" } else { "" };
         let _ = writeln!(
             out,
-            "  {label:9}  #{} read {} times: {}",
+            "  {label:9}  m#{} read {} times: {}",
             read.id, read.reads, read.summary
         );
     }
@@ -318,7 +318,7 @@ pub fn review(review: &Review, scope: &str) -> String {
         for pair in &d.items {
             let _ = writeln!(
                 out,
-                "  #{} and #{}, {:.0}% of words shared",
+                "  m#{} and m#{}, {:.0}% of words shared",
                 pair.newer.id,
                 pair.older.id,
                 pair.similarity * 100.0
@@ -327,7 +327,7 @@ pub fn review(review: &Review, scope: &str) -> String {
             review_entry(&mut out, &pair.older, "    ");
             let _ = writeln!(
                 out,
-                "    munin retract {} --reason \"duplicate of #{}\"",
+                "    munin retract {} --reason \"duplicate of m#{}\"",
                 pair.newer.id, pair.older.id
             );
         }
@@ -370,7 +370,7 @@ pub fn review(review: &Review, scope: &str) -> String {
         let _ = writeln!(out, "\nsingle-use tags ({})", t.total);
         let width = t.items.iter().map(|x| x.tag.len()).max().unwrap_or(0);
         for tag in &t.items {
-            let _ = writeln!(out, "  {:width$}  on #{}", tag.tag, tag.entry_id);
+            let _ = writeln!(out, "  {:width$}  on m#{}", tag.tag, tag.entry_id);
         }
         more(&mut out, t);
     }
@@ -444,7 +444,7 @@ pub fn review(review: &Review, scope: &str) -> String {
 fn review_entry(out: &mut String, e: &ReviewEntry, indent: &str) {
     let _ = writeln!(
         out,
-        "{indent}#{}  {}  {}  {}d  {}",
+        "{indent}m#{}  {}  {}  {}d  {}",
         e.id, e.kind, e.owner, e.age_days, e.summary
     );
 }

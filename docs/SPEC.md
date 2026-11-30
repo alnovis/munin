@@ -117,9 +117,10 @@ file; nothing leaves the machine.
   - Claude Code: one run of `claude`; `/clear` keeps the process.
   - pi with its built-in MCP support: one conversation; `/new` starts a new
     process. With `pi-mcp-adapter` and its default lazy lifecycle, Munin
-    starts at the first tool call and stops when idle, so a session is
-    neither a conversation nor visible without a call; `"lifecycle":
-    "eager"` starts it with the session (see docs/CONNECTING.md).
+    starts at the first tool call, so every session has one and pi's share
+    is 100% by construction, and stops after 10 minutes idle, so one
+    conversation is cut into several sessions. `"lifecycle": "eager"`
+    starts it with the session (see docs/CONNECTING.md).
   - Codex: one conversation (thread), started by its first tool call, under
     the Codex app-server rather than the `codex` command. A conversation
     that never calls Munin has no session.
@@ -250,6 +251,12 @@ munin group list [--project P]
 Global flags: `--db PATH` overrides `$MUNIN_DB`; `--json` prints JSON
 instead of text. `--body-file -` reads the body from standard input. In
 search and tags, `--group G` alone means `--scope group --group G`.
+
+Text output, the brief included, names an entry `m#<id>`, so a task-number
+rule for GitHub issues (`#6`) does not take it for one when the text comes
+back in a prompt; JSON keeps the plain number. `<id>` and `--supersedes`
+accept `387`, `#387` and `m#387`. Entry bodies are stored as written, so
+older ones may still say `#387`.
 
 Exit codes: 0 on success, 1 on an error Munin reports (invalid input, not
 found, conflict), 2 on a malformed command line.
@@ -421,4 +428,7 @@ not a check.
 
 ## 10. Open questions
 
-None at the moment.
+- A server started by its first tool call (Codex threads, pi with a lazy
+  `pi-mcp-adapter`) shows as a session whose `first_call_at` is nearly its
+  `started_at`. Whether `munin stat` should use that sign, to flag such
+  sessions or leave them out of a share, is not decided.

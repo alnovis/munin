@@ -21,6 +21,15 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
   owner only
 
 ### Changed
+- Text output names entries `m#387` instead of `#387`: `show`, `search`,
+  `list`, `stat`, `review`, `add`, `retract` and the session brief. A
+  task-number rule for GitHub issues (`#6`, built in and in the example in
+  docs/USAGE.md) took `#387` for issue 387 when such text came back in a
+  prompt.
+  `show`, `retract` and `--supersedes` accept `387`, `#387` and `m#387`;
+  the agent protocol and the skill tell agents to write `m#387`. JSON output
+  keeps the plain number, and entry bodies written earlier keep their
+  `#387` as is
 - `munin stat` shows how often the agent searched per client, naming what
   one unit is for each: a run of Claude Code, a conversation of pi, any
   other client's server process; for Codex and OpenCode, which start no

@@ -70,6 +70,9 @@ munin retract <id> --reason "<why it is wrong>"
 
 Entries are never edited or deleted.
 
+Refer to an entry in text as m#387, as Munin prints it: a bare #387 reads as
+a GitHub issue. Commands take 387, #387 or m#387.
+
 ## Do not record
 
 Secrets, credentials, personal data, or anything the code and git history

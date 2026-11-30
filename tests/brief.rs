@@ -146,7 +146,7 @@ fn cli_text() {
     );
     assert!(text.contains("Tags in use: sqlite."), "{text}");
     assert!(
-        text.contains("#1 decision (project scry): Use WAL mode"),
+        text.contains("m#1 decision (project scry): Use WAL mode"),
         "{text}"
     );
 }
