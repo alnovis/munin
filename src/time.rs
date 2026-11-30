@@ -19,6 +19,19 @@ pub fn format_utc(ms: i64) -> String {
     )
 }
 
+/// Formats Unix milliseconds as `YYYYMMDDTHHMMSSZ`, for file names.
+pub fn format_utc_compact(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let (year, month, day) = civil_from_days(secs.div_euclid(86_400));
+    let in_day = secs.rem_euclid(86_400);
+    format!(
+        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z",
+        in_day / 3600,
+        in_day % 3600 / 60,
+        in_day % 60
+    )
+}
+
 /// Start of the week (Monday 00:00 UTC) that contains `ms`.
 pub fn week_start_ms(ms: i64) -> i64 {
     let days = ms.div_euclid(86_400_000);
@@ -80,6 +93,7 @@ mod tests {
         assert_eq!(format_utc(1_700_000_000_000), "2023-11-14 22:13 UTC");
         assert_eq!(format_utc(951_782_400_000), "2000-02-29 00:00 UTC");
         assert_eq!(format_utc(-60_000), "1969-12-31 23:59 UTC");
+        assert_eq!(format_utc_compact(1_700_000_000_000), "20231114T221320Z");
     }
 
     #[test]

@@ -154,11 +154,36 @@ END;
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use rusqlite::Connection;
 
     use super::MIGRATIONS;
+    use crate::error::Error;
     use crate::model::{EventKind, Kind, NewEntry, Owner, Status};
-    use crate::store::Store;
+    use crate::store::{Store, copy_before_migration, migrate_with};
+
+    // Copies saved next to the database before a migration.
+    fn copies(dir: &Path) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.to_string_lossy().ends_with(".bak"))
+            .collect();
+        found.sort();
+        found
+    }
+
+    fn version_and_entries(path: &Path) -> (i64, i64) {
+        let conn = Connection::open(path).unwrap();
+        let version = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        let entries = conn
+            .query_row("SELECT COUNT(*) FROM entries", [], |row| row.get(0))
+            .unwrap();
+        (version, entries)
+    }
 
     const T0: i64 = 1_700_000_000_000;
 
@@ -237,5 +262,131 @@ mod tests {
             .unwrap();
         assert_eq!(id, 4, "ids continue after the copied rows");
         assert_eq!(store.get(id).unwrap().kind, Kind::Howto);
+    }
+
+    // Check that opening an old database saves one copy of it, in the old
+    // schema and with every entry, before migrating.
+    #[test]
+    fn migration_saves_a_copy_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        v1_database(&path);
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 2);
+
+        let saved = copies(dir.path());
+        assert_eq!(saved.len(), 1, "{saved:?}");
+        let name = saved[0].file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("munin.db.schema-1-"), "{name}");
+        assert_eq!(version_and_entries(&saved[0]), (1, 3));
+
+        drop(store);
+        Store::open(&path).unwrap();
+        assert_eq!(
+            copies(dir.path()).len(),
+            1,
+            "a current database is not copied"
+        );
+    }
+
+    #[test]
+    fn new_database_gets_no_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        Store::open(&dir.path().join("munin.db")).unwrap();
+        assert!(copies(dir.path()).is_empty());
+    }
+
+    // Check that a migration that fails half way leaves the database in its
+    // old schema with every entry, and the copy in place.
+    #[test]
+    fn failed_migration_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        v1_database(&path);
+
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        let broken = [MIGRATIONS[0], MIGRATIONS[1], "CREATE TABLE broken ("];
+        let err = migrate_with(&mut conn, Some(&path), &broken).unwrap_err();
+        assert!(matches!(err, Error::Migration { version: 3, .. }), "{err}");
+        drop(conn);
+
+        assert_eq!(version_and_entries(&path), (1, 3));
+        let conn = Connection::open(&path).unwrap();
+        let entries_sql: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE name = 'entries'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            !entries_sql.contains("howto"),
+            "migration 2 was rolled back too"
+        );
+        assert_eq!(copies(dir.path()).len(), 1);
+    }
+
+    // Check that when the copy cannot be made, the migration does not start.
+    #[test]
+    fn failed_copy_stops_the_migration() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        v1_database(&path);
+        let copy = dir.path().join("taken.bak");
+        std::fs::write(&copy, "not a database").unwrap();
+
+        let err = copy_before_migration(&path, &copy, 1).unwrap_err();
+        assert!(err.to_string().contains("nothing was changed"), "{err}");
+        assert_eq!(std::fs::read(&copy).unwrap(), b"not a database");
+        assert_eq!(version_and_entries(&path), (1, 3));
+    }
+
+    // Opens `path` from two threads at once, as a server and a hook do at the
+    // start of a session, and returns the schema version each one saw.
+    fn open_twice_at_once(path: &Path) -> Vec<i64> {
+        let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let (path, start) = (path.to_owned(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    Store::open(&path).map(|s| s.schema_version().unwrap())
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap().unwrap())
+            .collect()
+    }
+
+    // Check that two processes opening the same old database at once migrate
+    // it once and save one copy.
+    #[test]
+    fn concurrent_opens_migrate_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        v1_database(&path);
+        // Every database Munin created is in WAL mode, and the mode persists.
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "journal_mode", "WAL")
+            .unwrap();
+
+        assert_eq!(open_twice_at_once(&path), vec![2, 2]);
+        assert_eq!(copies(dir.path()).len(), 1);
+        assert_eq!(version_and_entries(&path), (2, 3));
+    }
+
+    // Check that two processes creating the database at once both succeed,
+    // as on the first start of a session on a new machine.
+    #[test]
+    fn concurrent_creates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        assert_eq!(open_twice_at_once(&path), vec![2, 2]);
+        assert!(copies(dir.path()).is_empty());
     }
 }

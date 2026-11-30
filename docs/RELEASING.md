@@ -18,8 +18,8 @@ stops working without the user changing anything:
 
 - **Database schema.** A new migration is always breaking: once a newer Munin
   opens the database, older releases refuse it. The changelog entry says so
-  under `### Migration`, so the user knows a downgrade needs a backup made
-  before the upgrade.
+  under `### Migration`, so the user knows a downgrade means restoring the
+  copy Munin saves before migrating (`munin.db.schema-<N>-<time>.bak`).
 - **MCP tools.** A tool is renamed or removed; a parameter is renamed, removed,
   made required or given a different meaning; a field of the result is renamed
   or removed. Agents call these by name, often from instructions written

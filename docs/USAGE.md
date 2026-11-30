@@ -311,8 +311,15 @@ too. A copy made with `.backup` keeps the WAL flag, and `-readonly` refuses
 such a file while it has no `-wal` and `-shm` files next to it.
 
 A backup keeps the schema it was made with, so one taken after a migration
-does not open in an older release. Make it before installing a release with
-a `Migration` section in the changelog.
+does not open in an older release. Munin makes that copy itself: before it
+migrates a database to a newer schema, it saves it next to the file as
+`munin.db.schema-<N>-<time>.bak`, checks the copy, and prints where it is.
+If the copy cannot be made, nothing is migrated. Munin never deletes these
+copies.
+
+To go back to the release that wrote such a copy: stop every agent that
+uses Munin, put the copy in place of `munin.db`, delete `munin.db-wal` and
+`munin.db-shm`, and install that release.
 
 To look inside without any risk of changing it:
 

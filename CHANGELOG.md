@@ -8,6 +8,23 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-11-30
+
+### Added
+- Before migrating a database to a newer schema, Munin saves a copy next to
+  it (`munin.db.schema-<N>-<time>.bak`), checks it and prints where it is;
+  if the copy cannot be made, nothing is migrated. Going back to an older
+  release no longer needs a backup made by hand. No release has migrated
+  since 0.2.0, so the first copy comes with the next schema change
+
+### Fixed
+- Two processes opening a database that did not exist yet at the same time
+  (an agent's MCP server and its session start hook on a new machine) could
+  fail with "database is locked"
+- Migrations run in one transaction under the write lock: a failure leaves
+  the database in its old schema, and processes that open an old database
+  at once migrate it once
+
 ## [0.2.7] - 2026-11-30
 
 ### Added

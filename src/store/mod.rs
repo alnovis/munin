@@ -13,17 +13,18 @@ pub use search::{
 };
 pub use stat::{FADING_BELOW, OwnerStat, STAT_TOP_TAGS, STAT_WEEKS, Stat, TagCount, WeekCount};
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::error::{Error, Result};
 use crate::model::{
     Entry, Event, EventKind, Group, Kind, NewEntry, Owner, Status, normalize_name,
     normalize_reason, normalize_summary, normalize_tags,
 };
+use crate::time::{format_utc_compact, now_ms};
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
@@ -59,7 +60,7 @@ impl Store {
         {
             std::fs::create_dir_all(dir)?;
         }
-        Self::init(Connection::open(path)?, options)
+        Self::init(Connection::open(path)?, options, Some(path))
     }
 
     pub fn open_in_memory() -> Result<Self> {
@@ -67,20 +68,20 @@ impl Store {
     }
 
     pub fn open_in_memory_with(options: Options) -> Result<Self> {
-        Self::init(Connection::open_in_memory()?, options)
+        Self::init(Connection::open_in_memory()?, options, None)
     }
 
-    fn init(mut conn: Connection, options: Options) -> Result<Self> {
+    fn init(mut conn: Connection, options: Options, path: Option<&Path>) -> Result<Self> {
         if !(options.half_life_days.is_finite() && options.half_life_days > 0.0) {
             return Err(Error::invalid(
                 "half_life_days",
                 format!("got {}, expected a positive number", options.half_life_days),
             ));
         }
-        conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
-        conn.pragma_update(None, "foreign_keys", true)?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
-        migrate(&mut conn)?;
+        use_wal(&conn)?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        migrate(&mut conn, path)?;
         search::register_functions(&conn, options)?;
         Ok(Self { conn })
     }
@@ -406,42 +407,145 @@ impl Store {
     }
 }
 
-fn migrate(conn: &mut Connection) -> Result<()> {
-    let known = schema::MIGRATIONS.len() as i64;
-    let current: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if current > known {
-        return Err(Error::NewerSchema {
-            found: current,
-            known,
-        });
+/// Switches the database to WAL mode, which persists in the file. SQLite
+/// answers a switch that collides with another connection's with BUSY at
+/// once, without waiting, so two processes creating the database together
+/// retry here within the busy timeout.
+fn use_wal(conn: &Connection) -> Result<()> {
+    let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+    if mode.eq_ignore_ascii_case("wal") || mode.eq_ignore_ascii_case("memory") {
+        return Ok(());
     }
-    if current == known {
+    let deadline = std::time::Instant::now() + BUSY_TIMEOUT;
+    loop {
+        match conn
+            .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))
+        {
+            Ok(_) => return Ok(()),
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::DatabaseBusy
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Brings the database at `path` (`None` in memory) to the current schema.
+fn migrate(conn: &mut Connection, path: Option<&Path>) -> Result<()> {
+    migrate_with(conn, path, schema::MIGRATIONS)
+}
+
+fn migrate_with(conn: &mut Connection, path: Option<&Path>, migrations: &[&str]) -> Result<()> {
+    let known = migrations.len() as i64;
+    if user_version(conn, known)? == known {
         return Ok(());
     }
     // Foreign keys cannot be switched inside a transaction; with them on,
     // dropping a rebuilt table would fail on the rows that reference it.
     conn.pragma_update(None, "foreign_keys", false)?;
-    let result = run_migrations(conn, current);
+    let result = run_migrations(conn, path, migrations);
     conn.pragma_update(None, "foreign_keys", true)?;
     result
 }
 
-fn run_migrations(conn: &mut Connection, current: i64) -> Result<()> {
-    for (index, sql) in schema::MIGRATIONS.iter().enumerate().skip(current as usize) {
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
+/// Copies the database and applies every missing migration in one
+/// transaction under the write lock: another process that opens the same old
+/// database waits and then finds it migrated, and a failure anywhere leaves
+/// the database as it was.
+fn run_migrations(conn: &mut Connection, path: Option<&Path>, migrations: &[&str]) -> Result<()> {
+    let known = migrations.len() as i64;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current = user_version(&tx, known)?;
+    if current == known {
+        return Ok(());
+    }
+    if current > 0
+        && let Some(path) = path
+    {
+        let copy = copy_path(path, current, now_ms());
+        copy_before_migration(path, &copy, current)?;
+        eprintln!(
+            "munin: saved the schema {current} database to {} before migrating to schema {known}",
+            copy.display()
+        );
+    }
+    for (index, sql) in migrations.iter().enumerate().skip(current as usize) {
+        let version = index as i64 + 1;
+        tx.execute_batch(sql).map_err(|e| Error::Migration {
+            version,
+            detail: e.to_string(),
+        })?;
         let broken: i64 =
             tx.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
                 row.get(0)
             })?;
         if broken > 0 {
             return Err(Error::Migration {
-                version: index as i64 + 1,
+                version,
                 detail: format!("{broken} rows break foreign keys"),
             });
         }
-        tx.pragma_update(None, "user_version", index as i64 + 1)?;
-        tx.commit()?;
+    }
+    tx.pragma_update(None, "user_version", known)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn user_version(conn: &Connection, known: i64) -> Result<i64> {
+    let found: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if found > known {
+        return Err(Error::NewerSchema { found, known });
+    }
+    Ok(found)
+}
+
+/// `<file>.schema-<version>-<YYYYMMDDTHHMMSSZ>.bak` next to the database.
+fn copy_path(path: &Path, version: i64, now_ms: i64) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "munin.db".to_owned());
+    path.with_file_name(format!(
+        "{name}.schema-{version}-{}.bak",
+        format_utc_compact(now_ms)
+    ))
+}
+
+/// Copies the database at `path` to `copy` with `VACUUM INTO`, from a
+/// connection of its own: the caller holds the write lock, and in WAL mode a
+/// reader does not wait for it. The copy is checked before it is trusted.
+fn copy_before_migration(path: &Path, copy: &Path, version: i64) -> Result<()> {
+    let failed = |detail: String| Error::Migration {
+        version: version + 1,
+        detail: format!(
+            "could not save a copy to {} before migrating, so nothing was changed: {detail}",
+            copy.display()
+        ),
+    };
+
+    let reader = Connection::open(path).map_err(|e| failed(e.to_string()))?;
+    reader
+        .busy_timeout(BUSY_TIMEOUT)
+        .map_err(|e| failed(e.to_string()))?;
+    reader
+        .execute("VACUUM INTO ?1", [copy.to_string_lossy()])
+        .map_err(|e| failed(e.to_string()))?;
+    drop(reader);
+
+    let copied = Connection::open(copy).map_err(|e| failed(e.to_string()))?;
+    let check: String = copied
+        .query_row("PRAGMA quick_check", [], |row| row.get(0))
+        .map_err(|e| failed(e.to_string()))?;
+    let copied_version: i64 = copied
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|e| failed(e.to_string()))?;
+    if check != "ok" || copied_version != version {
+        return Err(failed(format!(
+            "the copy did not check out (quick_check: {check}, schema {copied_version})"
+        )));
     }
     Ok(())
 }

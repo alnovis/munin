@@ -271,6 +271,21 @@ not a check.
   and run on open. The MCP server checks the version again before every
   tool call and refuses the call once another process has migrated the
   database past what it knows.
+- Migrating takes the write lock first (`BEGIN IMMEDIATE`) and reads the
+  version again under it, so when several processes open an old database
+  at once (a server and a hook at the start of a session), one migrates and
+  the others wait and find it done.
+- Before the first migration of a database that already has a schema, Munin
+  saves a copy next to it, `<file>.schema-<N>-<YYYYMMDDTHHMMSSZ>.bak`, and
+  says so on standard error. A second connection makes the copy with
+  `VACUUM INTO` while the migrating one holds the lock (in WAL mode a reader
+  does not wait for the writer); the copy is a plain file, not in WAL mode,
+  and is checked before the migration starts. If the copy cannot be made
+  or does not check out, nothing is migrated. The copy opens in the release
+  that wrote it, so going back means stopping the clients, putting the copy
+  in place of the database, removing its `-wal` and `-shm` files and
+  installing that release. Munin never deletes these copies. A new, empty
+  database gets no copy.
 - Configuration from environment variables (database, project, half-life),
   plus one optional file, `$MUNIN_CONFIG` or `~/.munin/config.toml`, for
   task number formats: `[[task]]` rules with a regex `pattern`, an optional
