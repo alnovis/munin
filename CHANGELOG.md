@@ -8,6 +8,10 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- Listed in the MCP Registry as `io.github.alnovis/munin`; each release
+  publishes the new version there after crates.io
+
 ## [0.2.6] - 2026-11-30
 
 ### Added

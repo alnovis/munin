@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.alnovis/munin",
+  "title": "Munin",
+  "description": "Local memory for AI coding agents: an MCP server and a CLI over one SQLite file",
+  "repository": {
+    "url": "https://github.com/alnovis/munin",
+    "source": "github"
+  },
+  "version": "0.2.6",
+  "packages": [
+    {
+      "registryType": "cargo",
+      "identifier": "munin-mcp",
+      "version": "0.2.6",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ]
+    }
+  ]
+}

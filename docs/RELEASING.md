@@ -51,7 +51,8 @@ the version's section, copied verbatim.
 ## Cutting a release
 
 1. Set the version in `Cargo.toml` and run `cargo check` to update
-   `Cargo.lock`.
+   `Cargo.lock`. Set the same version in `server.json`, both `version` and
+   `packages[0].version`.
 2. In `CHANGELOG.md`, add `## [X.Y.Z] - YYYY-MM-DD` right under
    `## [Unreleased]`, so the unreleased entries move into the new version.
 3. Run the checks from [DEVELOPMENT.md](DEVELOPMENT.md#checks).
@@ -65,8 +66,8 @@ git push origin vX.Y.Z
 
 `release.yml` then:
 
-- fails unless the tag equals `v` + the `Cargo.toml` version and
-  `CHANGELOG.md` has a section for it;
+- fails unless the tag equals `v` + the `Cargo.toml` version, both versions
+  in `server.json` match it and `CHANGELOG.md` has a section for it;
 - runs formatting, clippy and tests;
 - builds `aarch64-apple-darwin` on macOS and `x86_64-unknown-linux-musl` on
   Linux, runs each binary once against a scratch database, and packs it with
@@ -75,7 +76,12 @@ git push origin vX.Y.Z
 - creates the GitHub release with the archives and the changelog section;
 - publishes the crate `munin-mcp` to crates.io through trusted publishing:
   the job gets a short-lived token from crates.io over OIDC, so no API token
-  is stored in the repository.
+  is stored in the repository;
+- publishes `server.json` to the MCP Registry as `io.github.alnovis/munin`,
+  logging in with GitHub OIDC. The registry checks ownership by the line
+  `mcp-name: io.github.alnovis/munin` in the README of that version on
+  crates.io, so the line must stay visible text in `README.md`: crates.io
+  strips HTML comments.
 
 Trusted publishing is set up once on crates.io, in the crate's Settings ->
 Trusted Publishing -> Add -> GitHub: owner `alnovis`, repository `munin`,

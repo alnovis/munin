@@ -99,6 +99,8 @@ munin show <id>
 | [Development](docs/DEVELOPMENT.md) | Checks, branches, CI |
 | [Releasing](docs/RELEASING.md) | What a version number promises, how a release is cut |
 
+MCP Registry name: `mcp-name: io.github.alnovis/munin`
+
 ## Acknowledgements
 
 Munin reimplements the ideas of
