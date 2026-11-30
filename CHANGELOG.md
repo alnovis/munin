@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
 ### Added
 - `MUNIN_TRACE=<file>` makes `munin serve` write one JSON line per message
   to and from the client -- method, protocol version, client and tool name,
