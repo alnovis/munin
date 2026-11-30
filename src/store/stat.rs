@@ -40,7 +40,7 @@ pub struct Stat {
 pub struct WeekCount {
     /// Monday 00:00 UTC.
     pub start_ms: i64,
-    pub recorded: i64,
+    pub recorded: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

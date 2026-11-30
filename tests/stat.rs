@@ -112,7 +112,7 @@ fn counts_in_project_scope() {
         "only the 40-day note fades"
     );
 
-    let recorded: i64 = stat.weeks.iter().map(|w| w.recorded).sum();
+    let recorded: u64 = stat.weeks.iter().map(|w| w.recorded).sum();
     assert_eq!(recorded, 4, "the 70-day decision is older than 8 weeks");
     let week_of = |at: i64| {
         stat.weeks
@@ -124,7 +124,7 @@ fn counts_in_project_scope() {
     assert_eq!(week_of(NOW - 40 * DAY), 1);
     assert_eq!(
         week_of(NOW),
-        1 + i64::from(week_start_ms(NOW - DAY) == week_start_ms(NOW))
+        1 + u64::from(week_start_ms(NOW - DAY) == week_start_ms(NOW))
     );
 
     assert_eq!(

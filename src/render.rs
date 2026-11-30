@@ -7,7 +7,7 @@ use munin::{
 };
 
 /// Longest bar in the weekly chart of `stat`.
-const BAR_WIDTH: i64 = 40;
+const BAR_WIDTH: u64 = 40;
 
 pub fn listed(listed: &[Listed]) -> String {
     if listed.is_empty() {
@@ -215,7 +215,7 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
         let bar = if most == 0 {
             0
         } else {
-            (week.recorded * BAR_WIDTH + most - 1) / most
+            (week.recorded * BAR_WIDTH).div_ceil(most)
         };
         let line = format!(
             "  {}  {:>4}  {}",
