@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-11-30
+
 ### Added
 - MCP tools declare annotations (`readOnlyHint`, `destructiveHint`,
   `idempotentHint`, `openWorldHint`), so hosts can tell the five read-only
