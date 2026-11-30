@@ -317,9 +317,13 @@ By default (`codemode`) pi does not declare MCP tools to the model at all;
 `direct` lists Munin's tools like built-in ones. pi starts the server in the
 session's directory, when the session starts.
 
-The `pi-mcp-adapter` extension replaces this built-in support. With a server
-it starts lazily, Munin never runs, so `munin stat` cannot see pi; set
-`"lifecycle": "eager"` on the `munin` entry, or remove the extension.
+The `pi-mcp-adapter` extension replaces this built-in support. By default it
+starts a server lazily: Munin runs from the first tool call until it has
+been idle for a while (10 minutes), so a conversation that never calls it
+is invisible and one conversation can span several server processes, and
+`munin stat` cannot count pi's conversations. Set `"lifecycle": "eager"` on
+the `munin` entry to start it with the session (checked against
+pi-mcp-adapter 7.0.1), or remove the extension.
 
 pi does not pass server instructions on to a server whose tools are direct
 (in the other modes, only their first line). Put the output of
@@ -414,9 +418,10 @@ What clients do differs in ways that matter here:
   client's name comes in each request's `_meta`.
 - Codex and OpenCode run their servers under a background service
   (`codex app-server`, `opencode serve --service`), not under the command
-  you type. The service keeps the environment and working directory it
-  started with, so after changing their configuration restart it from your
-  own terminal (`codex app-server daemon restart`, `opencode service
-  restart`), not from an agent's shell, whose variables it would inherit.
+  you type. The service keeps the environment it started with, and OpenCode
+  passes it on to the server, so after changing their configuration restart
+  the service from your own terminal (`codex app-server daemon restart`,
+  `opencode service restart`), not from an agent's shell, whose variables
+  it would inherit.
 
 Remove the variable when done: the file grows with every message.

@@ -116,9 +116,10 @@ file; nothing leaves the machine.
   depends on the client:
   - Claude Code: one run of `claude`; `/clear` keeps the process.
   - pi with its built-in MCP support: one conversation; `/new` starts a new
-    process. With `pi-mcp-adapter` and a lazy server Munin never starts,
-    so pi's use of it is not seen; `"lifecycle": "eager"` starts it (see
-    docs/CONNECTING.md).
+    process. With `pi-mcp-adapter` and its default lazy lifecycle, Munin
+    starts at the first tool call and stops when idle, so a session is
+    neither a conversation nor visible without a call; `"lifecycle":
+    "eager"` starts it with the session (see docs/CONNECTING.md).
   - Codex: one conversation (thread), started by its first tool call, under
     the Codex app-server rather than the `codex` command. A conversation
     that never calls Munin has no session.
