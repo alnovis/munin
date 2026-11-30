@@ -12,8 +12,8 @@ use serde::Serialize;
 use munin::tasks::{TaskId, TaskPatterns, TaskScope};
 use munin::time::now_ms;
 use munin::{
-    Card, Kind, ListQuery, NewEntry, Scope, ScopeKind, SearchQuery, Store, config, hook, mcp,
-    project, protocol,
+    Card, Kind, ListQuery, LoggedRead, NewEntry, ReadKind, ReadSource, Scope, ScopeKind,
+    SearchQuery, Store, config, hook, mcp, project, protocol,
 };
 
 type CliResult<T> = std::result::Result<T, Box<dyn StdError>>;
@@ -264,12 +264,12 @@ fn run(cli: Cli) -> CliResult<()> {
             let Ok(patterns) = task_patterns() else {
                 return Ok(());
             };
-            let Ok(store) = open_store(cli.db) else {
+            let Ok(mut store) = open_store(cli.db) else {
                 return Ok(());
             };
-            if let Some(context) =
-                hook::prompt(&input, &patterns, |id, cwd| task_entries(&store, id, cwd))
-            {
+            if let Some(context) = hook::prompt(&input, &patterns, |id, cwd| {
+                task_entries(&mut store, id, cwd)
+            }) {
                 print!("{context}");
             }
             return Ok(());
@@ -319,20 +319,39 @@ fn run(cli: Cli) -> CliResult<()> {
             limit,
         } => {
             let scope = scope.resolve()?;
-            let cards = store.search(
-                &SearchQuery {
-                    text: query.join(" "),
-                    project: scoped_project(scope.as_ref(), project.as_deref())?,
-                    scope,
-                    include_inactive: inactive,
-                    deep_history: deep,
-                    limit,
-                },
-                now_ms(),
-            )?;
+            let query = SearchQuery {
+                text: query.join(" "),
+                project: scoped_project(scope.as_ref(), project.as_deref())?,
+                scope,
+                include_inactive: inactive,
+                deep_history: deep,
+                limit,
+            };
+            let cards = store.search(&query, now_ms())?;
+            let hits: Vec<i64> = cards.iter().map(|c| c.id).collect();
+            log_read(
+                &mut store,
+                ReadKind::Search,
+                Some(&query.text),
+                query.project.as_deref(),
+                hits.len(),
+                &hits,
+            );
             emit(json, &cards[..], render::cards)
         }
-        Command::Show { id } => emit(json, &store.get(id)?, render::entry),
+        Command::Show { id } => {
+            let entry = store.get(id)?;
+            let project = current_project(None).ok();
+            log_read(
+                &mut store,
+                ReadKind::Get,
+                None,
+                project.as_deref(),
+                1,
+                &[id],
+            );
+            emit(json, &entry, render::entry)
+        }
         Command::Add {
             kind,
             summary,
@@ -384,20 +403,34 @@ fn run(cli: Cli) -> CliResult<()> {
             limit,
         } => {
             let scope = scope.resolve()?;
-            let listed = store.list(
-                &ListQuery {
-                    project: scoped_project(scope.as_ref(), project.as_deref())?,
-                    scope,
-                    kind,
-                    include_inactive: inactive,
-                    limit,
-                },
-                now_ms(),
-            )?;
+            let query = ListQuery {
+                project: scoped_project(scope.as_ref(), project.as_deref())?,
+                scope,
+                kind,
+                include_inactive: inactive,
+                limit,
+            };
+            let listed = store.list(&query, now_ms())?;
+            log_read(
+                &mut store,
+                ReadKind::List,
+                None,
+                query.project.as_deref(),
+                listed.len(),
+                &[],
+            );
             emit(json, &listed[..], render::listed)
         }
         Command::Brief { project } => {
             let brief = store.brief(&current_project(project.as_deref())?, now_ms())?;
+            log_read(
+                &mut store,
+                ReadKind::Brief,
+                None,
+                Some(&brief.project),
+                brief.durable.len(),
+                &[],
+            );
             // Custom task formats are not in the protocol, so the agent is told
             // here how numbers are written down.
             let formats = task_patterns()
@@ -516,7 +549,7 @@ fn open_at(path: &Path) -> CliResult<Store> {
 // Entries for one task number, history included. Tracker keys (proj-123) are
 // unique across projects, so all of memory is searched; GitHub numbers (gh-6)
 // repeat in every repository, so only the project of the working directory.
-fn task_entries(store: &Store, id: &TaskId, cwd: &str) -> Vec<Card> {
+fn task_entries(store: &mut Store, id: &TaskId, cwd: &str) -> Vec<Card> {
     let (project, scope) = match id.scope {
         TaskScope::All => (None, Some(Scope::All)),
         TaskScope::Project => {
@@ -527,19 +560,47 @@ fn task_entries(store: &Store, id: &TaskId, cwd: &str) -> Vec<Card> {
             }
         }
     };
-    store
-        .search(
-            &SearchQuery {
-                text: id.tag.clone(),
-                project,
-                scope,
-                include_inactive: true,
-                deep_history: true,
-                limit: Some(5),
-            },
-            now_ms(),
-        )
-        .unwrap_or_default()
+    let query = SearchQuery {
+        text: id.tag.clone(),
+        project,
+        scope,
+        include_inactive: true,
+        deep_history: true,
+        limit: Some(5),
+    };
+    let cards = store.search(&query, now_ms()).unwrap_or_default();
+    let hits: Vec<i64> = cards.iter().map(|c| c.id).collect();
+    log_read(
+        store,
+        ReadKind::Search,
+        Some(&query.text),
+        query.project.as_deref(),
+        hits.len(),
+        &hits,
+    );
+    cards
+}
+
+// Records a read in the usage log. A read that cannot be logged still
+// prints its result, so the error is dropped here.
+fn log_read(
+    store: &mut Store,
+    kind: ReadKind,
+    query: Option<&str>,
+    project: Option<&str>,
+    results: usize,
+    hits: &[i64],
+) {
+    let read = LoggedRead {
+        session: None,
+        source: ReadSource::Cli,
+        kind,
+        query,
+        project,
+        results,
+        hits,
+    };
+    let _ = store.record_read(&read, now_ms());
 }
 
 fn task_patterns() -> CliResult<TaskPatterns> {

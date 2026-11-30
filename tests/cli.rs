@@ -359,6 +359,62 @@ fn stat_and_review() {
     assert!(empty.contains("nothing to review"), "{empty}");
 }
 
+// Check that command line reads land in the usage log with source cli and no
+// session, the prompt hook's task lookup included, and that tags, stat and
+// review are not logged.
+#[test]
+fn cli_reads_are_logged() {
+    let sb = Sandbox::new();
+    let id = sb.add(&["--kind", "note", "--summary", "wal mode", "--tag", "gh-7"]);
+    sb.ok(&["search", "wal"]);
+    sb.ok(&["show", &id.to_string()]);
+    sb.ok(&["list"]);
+    sb.ok(&["brief"]);
+    sb.ok(&["tags"]);
+    sb.ok(&["stat"]);
+    sb.ok(&["review"]);
+
+    let mut hook = sb
+        .command(&["hook", "prompt"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let cwd = sb.repo.join("src");
+    let input = serde_json::json!({ "prompt": "back to #7", "cwd": cwd });
+    hook.stdin
+        .take()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    let out = hook.wait_with_output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("#{id}")));
+
+    let conn = rusqlite::Connection::open(&sb.db).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT source || ' ' || tool || ' ' || IFNULL(query, '-') || ' ' || results \
+             || ' ' || IFNULL(session_id, '-') || ' ' || (SELECT COUNT(*) FROM read_hits h \
+             WHERE h.read_id = reads.id) FROM reads ORDER BY id",
+        )
+        .unwrap();
+    let reads: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(
+        reads,
+        vec![
+            "cli search wal 1 - 1",
+            "cli get - 1 - 1",
+            "cli list - 1 - 0",
+            "cli brief - 0 - 0",
+            "cli search gh-7 1 - 1",
+        ]
+    );
+}
+
 #[test]
 fn stat_and_review_refuse_json() {
     let sb = Sandbox::new();

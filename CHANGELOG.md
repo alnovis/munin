@@ -8,6 +8,23 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- Usage log: searches, reads of one entry, lists and briefs, over MCP and
+  the command line, are logged into the same database -- the session and
+  client, the query text and the entries a search returned. Nothing leaves
+  the machine, and the log never changes what a tool returns
+- `munin stat` shows the usage log for the last 8 weeks: sessions by client
+  and how many searched, searches that found nothing, the most read entries
+- `munin review` lists searches that found nothing, most frequent first, and
+  unused entries that nothing returned or read in two half-lives (60 days by
+  default); the latter appear once the log is that old
+
+### Migration
+- Schema 3 adds the usage log tables; entries are not touched. Once 0.3
+  opens the database, 0.2 releases refuse it. Munin saves a copy of the
+  schema 2 database next to it first (`munin.db.schema-2-<time>.bak`); to go
+  back, see docs/USAGE.md#backups
+
 ## [0.2.8] - 2026-11-30
 
 ### Added

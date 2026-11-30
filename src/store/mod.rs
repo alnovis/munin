@@ -2,16 +2,21 @@ mod review;
 mod schema;
 mod search;
 mod stat;
+mod usage;
 
 pub use review::{
-    DEFAULT_REVIEW_LIMIT, DUPLICATE_AT_LEAST, Duplicate, MAX_REVIEW_LIMIT, Review, ReviewEntry,
-    Section, SimilarTags, SingleUseTag,
+    DEFAULT_REVIEW_LIMIT, DUPLICATE_AT_LEAST, Duplicate, EmptySearch, MAX_REVIEW_LIMIT, Review,
+    ReviewEntry, Section, SimilarTags, SingleUseTag,
 };
 pub use search::{
     Brief, BriefEntry, Card, KindCounts, ListQuery, Listed, Overview, Scope, ScopeKind,
     SearchQuery, TagUse,
 };
-pub use stat::{FADING_BELOW, OwnerStat, STAT_TOP_TAGS, STAT_WEEKS, Stat, TagCount, WeekCount};
+pub use stat::{
+    ClientSessions, FADING_BELOW, OwnerStat, ReadCount, STAT_MOST_READ, STAT_TOP_TAGS, STAT_WEEKS,
+    Stat, TagCount, Usage, WeekCount,
+};
+pub use usage::{LoggedRead, ReadKind, ReadSource};
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -45,6 +50,7 @@ impl Default for Options {
 /// The memory database. Every write runs in its own transaction.
 pub struct Store {
     conn: Connection,
+    half_life_days: f64,
 }
 
 impl Store {
@@ -83,7 +89,10 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", true)?;
         migrate(&mut conn, path)?;
         search::register_functions(&conn, options)?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            half_life_days: options.half_life_days,
+        })
     }
 
     pub fn schema_version(&self) -> Result<i64> {

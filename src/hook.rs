@@ -14,7 +14,7 @@ use crate::time::parse_utc_ms;
 pub fn prompt(
     input: &str,
     patterns: &TaskPatterns,
-    find: impl Fn(&TaskId, &str) -> Vec<Card>,
+    mut find: impl FnMut(&TaskId, &str) -> Vec<Card>,
 ) -> Option<String> {
     let input: Value = serde_json::from_str(input).ok()?;
     let cwd = input["cwd"].as_str().unwrap_or_default();

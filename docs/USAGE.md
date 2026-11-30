@@ -154,6 +154,12 @@ half-life), entries recorded in each of the last 8 weeks, and tag use. With
 no entries after a change to the agent setup is the first sign that agents
 stopped recording.
 
+It also shows the usage log for the same 8 weeks: sessions by client and how
+many of them searched at least once, searches that found nothing, and the
+entries read most often. A session is one run of `munin serve`; Claude Code
+starts one per conversation. Few sessions with a search means agents do not
+look before they work, whatever memory holds.
+
 `munin review` lists what needs a look, up to `--limit` items per section
 (default 20):
 
@@ -163,11 +169,23 @@ stopped recording.
 | Fading entries | if one holds a lasting decision, record it again as `decision` with `--supersedes` |
 | Similar tags (`relay` and `relays`) | prefer the more used one from now on |
 | Single-use tags, entries without tags | nothing to run; a sign that agents do not reuse the tag vocabulary |
+| Searches that found nothing, most frequent first | record what is missing, or add the words agents search with as tags |
+| Unused entries: nothing returned or read them in two half-lives (60 days) | retract the ones no longer true; the rest may just be rare |
 
 Tags cannot be changed on an existing entry, so tag findings are a signal
-about how agents record rather than something to fix one by one. Both
-commands print text only and refuse `--json`: their output may change in any
-release.
+about how agents record rather than something to fix one by one. Unused
+entries appear only once the usage log is two half-lives old, so a fresh
+upgrade does not report all of memory as unused. Both commands print text
+only and refuse `--json`: their output may change in any release.
+
+### The usage log
+
+Searches, reads of one entry (`get_entry`, `munin show`), lists and briefs
+are logged into the database itself: what was read, when, by which session
+and client, the query text, and which entries a search returned. Nothing
+leaves the machine, the log never changes what a search returns, and a read
+that cannot be logged still returns its result. The log is append-only and
+is not pruned; about 10 MB a year at 100 searches a day.
 
 ## Command line
 

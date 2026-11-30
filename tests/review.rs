@@ -1,4 +1,4 @@
-use munin::{Kind, NewEntry, Scope, Store};
+use munin::{Kind, LoggedRead, NewEntry, ReadKind, ReadSource, Scope, Store};
 
 const NOW: i64 = 1_800_000_000_000;
 const DAY: i64 = 86_400_000;
@@ -166,4 +166,104 @@ fn scope_all_needs_no_project() {
         "duplicates are found across projects"
     );
     assert_eq!(review.untagged.total, 2);
+}
+
+fn search<'a>(query: &'a str, hits: &'a [i64]) -> LoggedRead<'a> {
+    LoggedRead {
+        session: None,
+        source: ReadSource::Cli,
+        kind: ReadKind::Search,
+        query: Some(query),
+        project: Some("scry"),
+        results: hits.len(),
+        hits,
+    }
+}
+
+// Check that searches that found nothing are grouped by query, most
+// frequent first, and that old ones and other projects' stay out.
+#[test]
+fn empty_searches_by_query() {
+    let mut store = Store::open_in_memory().unwrap();
+    let a = store
+        .append(&entry("scry", Kind::Note, "wal mode", &["db"]), NOW)
+        .unwrap();
+    store.record_read(&search("kafka", &[]), NOW - 3).unwrap();
+    store.record_read(&search("redis", &[]), NOW - 2).unwrap();
+    store.record_read(&search("kafka", &[]), NOW - 1).unwrap();
+    store.record_read(&search("wal", &[a]), NOW).unwrap();
+    store
+        .record_read(&search("ancient", &[]), NOW - 100 * DAY)
+        .unwrap();
+    store
+        .record_read(
+            &LoggedRead {
+                project: Some("other"),
+                ..search("elsewhere", &[])
+            },
+            NOW,
+        )
+        .unwrap();
+
+    let review = store.review(Some("scry"), None, None, NOW).unwrap();
+    let found: Vec<(&str, i64, i64)> = review
+        .empty_searches
+        .items
+        .iter()
+        .map(|s| (s.query.as_str(), s.times, s.last_ms))
+        .collect();
+    assert_eq!(found, vec![("kafka", 2, NOW - 1), ("redis", 1, NOW - 2)]);
+}
+
+// Check that unused entries wait until the log covers two half-lives, and
+// then list old entries that nothing returned or read within them.
+#[test]
+fn unused_entries_once_the_log_is_old_enough() {
+    let mut store = Store::open_in_memory().unwrap();
+    let read = store
+        .append(
+            &entry("scry", Kind::Decision, "read lately", &["x"]),
+            NOW - 90 * DAY,
+        )
+        .unwrap();
+    let unused = store
+        .append(
+            &entry("scry", Kind::Decision, "never read", &["x"]),
+            NOW - 80 * DAY,
+        )
+        .unwrap();
+    let stale = store
+        .append(
+            &entry("scry", Kind::Decision, "read long ago", &["x"]),
+            NOW - 85 * DAY,
+        )
+        .unwrap();
+    store
+        .append(
+            &entry("scry", Kind::Decision, "too new", &["x"]),
+            NOW - 10 * DAY,
+        )
+        .unwrap();
+
+    store
+        .record_read(&search("long ago", &[stale]), NOW - 70 * DAY)
+        .unwrap();
+    let young = store
+        .review(Some("scry"), None, None, NOW - 60 * DAY)
+        .unwrap();
+    assert_eq!(young.unused.total, 0, "the log is 10 days old");
+    assert_eq!(young.log_age_days, Some(10));
+    assert_eq!(young.unused_after_days, 60);
+
+    store
+        .record_read(&search("lately", &[read]), NOW - DAY)
+        .unwrap();
+    let review = store.review(Some("scry"), None, None, NOW).unwrap();
+    let ids: Vec<i64> = review.unused.items.iter().map(|e| e.id).collect();
+    assert_eq!(ids, vec![stale, unused], "oldest first");
+    assert_eq!(review.log_age_days, Some(70));
+
+    let empty = Store::open_in_memory().unwrap();
+    let review = empty.review(Some("scry"), None, None, NOW).unwrap();
+    assert_eq!(review.log_age_days, None);
 }

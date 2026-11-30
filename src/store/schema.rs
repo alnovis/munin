@@ -1,7 +1,7 @@
 /// Forward-only migrations; migration `i` brings the schema to version `i + 1`.
 /// Never edit a migration that has been released: append a new one.
 /// They run with foreign keys off, so a migration may rebuild a table.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3];
 
 const V1: &str = r#"
 CREATE TABLE groups (
@@ -152,6 +152,69 @@ BEGIN
 END;
 "#;
 
+// Usage log: which entries are read, by whom and for which query.
+const V3: &str = r#"
+CREATE TABLE sessions (
+    id INTEGER PRIMARY KEY,
+    started_at INTEGER NOT NULL,
+    client TEXT,
+    project TEXT
+) STRICT;
+
+CREATE TABLE reads (
+    id INTEGER PRIMARY KEY,
+    session_id INTEGER REFERENCES sessions(id),
+    source TEXT NOT NULL CHECK (source IN ('mcp', 'cli')),
+    tool TEXT NOT NULL CHECK (tool IN ('search', 'get', 'list', 'brief')),
+    query TEXT,
+    project TEXT,
+    results INTEGER NOT NULL,
+    at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX reads_at ON reads(at);
+CREATE INDEX reads_session ON reads(session_id);
+
+CREATE TABLE read_hits (
+    read_id INTEGER NOT NULL REFERENCES reads(id),
+    entry_id INTEGER NOT NULL REFERENCES entries(id),
+    rank INTEGER NOT NULL,
+    PRIMARY KEY (read_id, entry_id)
+) STRICT;
+
+CREATE INDEX read_hits_entry ON read_hits(entry_id);
+
+CREATE TRIGGER sessions_no_update BEFORE UPDATE ON sessions
+BEGIN
+    SELECT RAISE(ABORT, 'the usage log is append-only');
+END;
+
+CREATE TRIGGER sessions_no_delete BEFORE DELETE ON sessions
+BEGIN
+    SELECT RAISE(ABORT, 'the usage log is append-only');
+END;
+
+CREATE TRIGGER reads_no_update BEFORE UPDATE ON reads
+BEGIN
+    SELECT RAISE(ABORT, 'the usage log is append-only');
+END;
+
+CREATE TRIGGER reads_no_delete BEFORE DELETE ON reads
+BEGIN
+    SELECT RAISE(ABORT, 'the usage log is append-only');
+END;
+
+CREATE TRIGGER read_hits_no_update BEFORE UPDATE ON read_hits
+BEGIN
+    SELECT RAISE(ABORT, 'the usage log is append-only');
+END;
+
+CREATE TRIGGER read_hits_no_delete BEFORE DELETE ON read_hits
+BEGIN
+    SELECT RAISE(ABORT, 'the usage log is append-only');
+END;
+"#;
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -186,6 +249,7 @@ mod tests {
     }
 
     const T0: i64 = 1_700_000_000_000;
+    const CURRENT: i64 = MIGRATIONS.len() as i64;
 
     // A schema 1 database with a group entry, a superseded entry, a retracted
     // entry, tags and events.
@@ -220,7 +284,7 @@ mod tests {
         v1_database(&path);
 
         let mut store = Store::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 2);
+        assert_eq!(store.schema_version().unwrap(), CURRENT);
 
         let old = store.get(1).unwrap();
         assert_eq!(old.status, Status::Superseded);
@@ -264,6 +328,59 @@ mod tests {
         assert_eq!(store.get(id).unwrap().kind, Kind::Howto);
     }
 
+    // Check the upgrade every 0.2.x user makes: a schema 2 database gets a
+    // copy, keeps its entries and gains a usage log that refuses edits and
+    // deletes.
+    #[test]
+    fn v3_adds_the_usage_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        v1_database(&path);
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        migrate_with(&mut conn, None, &MIGRATIONS[..2]).unwrap();
+        drop(conn);
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 3);
+        let saved = copies(dir.path());
+        assert_eq!(saved.len(), 1, "{saved:?}");
+        assert!(saved[0].to_string_lossy().contains(".schema-2-"));
+        assert_eq!(version_and_entries(&saved[0]), (2, 3));
+        assert_eq!(store.get(2).unwrap().tags, vec!["sqlite", "wal"]);
+
+        store
+            .conn
+            .execute_batch(
+                "INSERT INTO sessions (id, started_at, client) VALUES (1, 0, 'test');
+                 INSERT INTO reads (id, session_id, source, tool, query, results, at)
+                     VALUES (1, 1, 'mcp', 'search', 'wal', 1, 0);
+                 INSERT INTO read_hits VALUES (1, 2, 1);",
+            )
+            .unwrap();
+        for sql in [
+            "UPDATE sessions SET client = 'x'",
+            "DELETE FROM sessions",
+            "UPDATE reads SET query = 'x'",
+            "DELETE FROM reads",
+            "UPDATE read_hits SET rank = 2",
+            "DELETE FROM read_hits",
+        ] {
+            let err = store.conn.execute(sql, []).unwrap_err();
+            assert!(err.to_string().contains("append-only"), "{sql}: {err}");
+        }
+        assert!(
+            store
+                .conn
+                .execute(
+                    "INSERT INTO reads (source, tool, results, at) VALUES ('web', 'get', 0, 0)",
+                    []
+                )
+                .is_err(),
+            "unknown source is refused"
+        );
+    }
+
     // Check that opening an old database saves one copy of it, in the old
     // schema and with every entry, before migrating.
     #[test]
@@ -273,7 +390,7 @@ mod tests {
         v1_database(&path);
 
         let store = Store::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 2);
+        assert_eq!(store.schema_version().unwrap(), CURRENT);
 
         let saved = copies(dir.path());
         assert_eq!(saved.len(), 1, "{saved:?}");
@@ -375,9 +492,9 @@ mod tests {
             .pragma_update(None, "journal_mode", "WAL")
             .unwrap();
 
-        assert_eq!(open_twice_at_once(&path), vec![2, 2]);
+        assert_eq!(open_twice_at_once(&path), vec![CURRENT, CURRENT]);
         assert_eq!(copies(dir.path()).len(), 1);
-        assert_eq!(version_and_entries(&path), (2, 3));
+        assert_eq!(version_and_entries(&path), (CURRENT, 3));
     }
 
     // Check that two processes creating the database at once both succeed,
@@ -386,7 +503,7 @@ mod tests {
     fn concurrent_creates() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("munin.db");
-        assert_eq!(open_twice_at_once(&path), vec![2, 2]);
+        assert_eq!(open_twice_at_once(&path), vec![CURRENT, CURRENT]);
         assert!(copies(dir.path()).is_empty());
     }
 }

@@ -1,17 +1,23 @@
 use std::fmt::Display;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
+use rmcp::model::{
+    Implementation, InitializeRequestParams, InitializeResult, ServerCapabilities, ServerConfig,
+};
+use rmcp::service::RequestContext;
 use rmcp::transport::stdio;
-use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
+use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::time::now_ms;
-use crate::{Kind, ListQuery, NewEntry, Scope, ScopeKind, SearchQuery, Store, project, protocol};
+use crate::{
+    Kind, ListQuery, LoggedRead, NewEntry, ReadKind, ReadSource, Scope, ScopeKind, SearchQuery,
+    Store, project, protocol,
+};
 
 type ToolResult = Result<String, String>;
 
@@ -21,6 +27,8 @@ pub struct Server {
     store: Arc<Mutex<Store>>,
     env_project: Option<String>,
     dir: PathBuf,
+    /// Usage log id of this session, set on `initialize`.
+    session: Arc<OnceLock<i64>>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -165,6 +173,7 @@ impl Server {
             store: Arc::new(Mutex::new(store)),
             env_project,
             dir,
+            session: Arc::new(OnceLock::new()),
             tool_router: Self::tool_router(),
         }
     }
@@ -188,7 +197,18 @@ impl Server {
             deep_history: p.deep_history,
             limit: p.limit,
         };
-        to_json(&self.store()?.search(&query, now_ms()).map_err(message)?)
+        let mut store = self.store()?;
+        let cards = store.search(&query, now_ms()).map_err(message)?;
+        let hits: Vec<i64> = cards.iter().map(|c| c.id).collect();
+        self.log_read(
+            &mut store,
+            ReadKind::Search,
+            Some(&query.text),
+            query.project.as_deref(),
+            hits.len(),
+            &hits,
+        );
+        to_json(&cards)
     }
 
     #[tool(
@@ -209,7 +229,17 @@ impl Server {
             include_inactive: p.include_inactive,
             limit: p.limit,
         };
-        to_json(&self.store()?.overview(&query, now_ms()).map_err(message)?)
+        let mut store = self.store()?;
+        let overview = store.overview(&query, now_ms()).map_err(message)?;
+        self.log_read(
+            &mut store,
+            ReadKind::List,
+            None,
+            query.project.as_deref(),
+            overview.returned,
+            &[],
+        );
+        to_json(&overview)
     }
 
     #[tool(
@@ -222,7 +252,18 @@ impl Server {
         )
     )]
     async fn get_entry(&self, Parameters(p): Parameters<EntryParams>) -> ToolResult {
-        to_json(&self.store()?.get(p.id).map_err(message)?)
+        let mut store = self.store()?;
+        let entry = store.get(p.id).map_err(message)?;
+        let project = self.project(None).ok();
+        self.log_read(
+            &mut store,
+            ReadKind::Get,
+            None,
+            project.as_deref(),
+            1,
+            &[p.id],
+        );
+        to_json(&entry)
     }
 
     #[tool(
@@ -316,6 +357,29 @@ impl Server {
         self.project(explicit).map(Some)
     }
 
+    /// Records a read in the usage log. A read that cannot be logged still
+    /// returns its result, so the error is dropped here.
+    fn log_read(
+        &self,
+        store: &mut Store,
+        kind: ReadKind,
+        query: Option<&str>,
+        project: Option<&str>,
+        results: usize,
+        hits: &[i64],
+    ) {
+        let read = LoggedRead {
+            session: self.session.get().copied(),
+            source: ReadSource::Mcp,
+            kind,
+            query,
+            project,
+            results,
+            hits,
+        };
+        let _ = store.record_read(&read, now_ms());
+    }
+
     fn store(&self) -> Result<MutexGuard<'_, Store>, String> {
         let store = self
             .store
@@ -332,6 +396,26 @@ impl ServerHandler for Server {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("munin", env!("CARGO_PKG_VERSION")))
             .with_instructions(protocol::TEXT)
+    }
+
+    // The default handshake, plus the start of a session in the usage log.
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        context.peer.set_peer_info(request.clone());
+        let project = self.project(None).ok();
+        if let Ok(mut store) = self.store()
+            && let Ok(id) = store.start_session(
+                Some(&request.client_info.name),
+                project.as_deref(),
+                now_ms(),
+            )
+        {
+            let _ = self.session.set(id);
+        }
+        self.negotiate_initialize(&request)
     }
 }
 

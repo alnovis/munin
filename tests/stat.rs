@@ -1,5 +1,8 @@
 use munin::time::week_start_ms;
-use munin::{Kind, KindCounts, NewEntry, Owner, Scope, Store, TagCount};
+use munin::{
+    ClientSessions, Kind, KindCounts, LoggedRead, NewEntry, Owner, ReadKind, ReadSource, Scope,
+    Store, TagCount,
+};
 
 const NOW: i64 = 1_800_000_000_000;
 const DAY: i64 = 86_400_000;
@@ -195,4 +198,97 @@ fn owners_in_group_scope() {
     let all = store.stat(None, Some(&Scope::All), NOW).unwrap();
     assert_eq!(all.active, 6);
     assert_eq!(all.owners.len(), 4);
+}
+
+fn logged<'a>(
+    session: Option<i64>,
+    kind: ReadKind,
+    project: &'a str,
+    results: usize,
+    hits: &'a [i64],
+) -> LoggedRead<'a> {
+    LoggedRead {
+        session,
+        source: if session.is_some() {
+            ReadSource::Mcp
+        } else {
+            ReadSource::Cli
+        },
+        kind,
+        query: (kind == ReadKind::Search).then_some("words"),
+        project: Some(project),
+        results,
+        hits,
+    }
+}
+
+// Check the usage part of stat: sessions by client with those that searched,
+// searches that found nothing, the most read entries, and that reads from
+// another project or before the window stay out.
+#[test]
+fn usage_from_the_log() {
+    let mut store = Store::open_in_memory().unwrap();
+    let a = store
+        .append(&entry("scry", Kind::Decision, "retry", &[]), NOW)
+        .unwrap();
+    let b = store
+        .append(&entry("scry", Kind::Note, "flaky", &[]), NOW)
+        .unwrap();
+
+    let searched = store
+        .start_session(Some("claude-code"), Some("scry"), NOW)
+        .unwrap();
+    store
+        .start_session(Some("claude-code"), Some("scry"), NOW)
+        .unwrap();
+    store.start_session(None, Some("scry"), NOW).unwrap();
+    store
+        .start_session(Some("codex"), Some("other"), NOW)
+        .unwrap();
+    let old = store
+        .start_session(Some("cursor"), Some("scry"), NOW - 100 * DAY)
+        .unwrap();
+
+    for read in [
+        logged(Some(searched), ReadKind::Search, "scry", 2, &[a, b]),
+        logged(Some(searched), ReadKind::Search, "scry", 0, &[]),
+        logged(None, ReadKind::Search, "scry", 0, &[]),
+        logged(Some(searched), ReadKind::Get, "scry", 1, &[b]),
+        logged(None, ReadKind::Get, "scry", 1, &[b]),
+        logged(None, ReadKind::Get, "scry", 1, &[a]),
+        logged(None, ReadKind::Get, "other", 1, &[a]),
+        logged(None, ReadKind::List, "scry", 2, &[]),
+    ] {
+        store.record_read(&read, NOW).unwrap();
+    }
+    store
+        .record_read(
+            &logged(Some(old), ReadKind::Search, "scry", 0, &[]),
+            NOW - 100 * DAY,
+        )
+        .unwrap();
+
+    let usage = store.stat(Some("scry"), None, NOW).unwrap().usage;
+    assert_eq!(
+        usage.sessions,
+        vec![
+            ClientSessions {
+                client: Some("claude-code".to_owned()),
+                sessions: 2,
+                searched: 1
+            },
+            ClientSessions {
+                client: None,
+                sessions: 1,
+                searched: 0
+            },
+        ]
+    );
+    assert_eq!((usage.searches, usage.empty_searches), (3, 2));
+    let read: Vec<(i64, i64)> = usage.most_read.iter().map(|r| (r.id, r.reads)).collect();
+    assert_eq!(read, vec![(b, 2), (a, 1)]);
+
+    let all = store.stat(None, Some(&Scope::All), NOW).unwrap().usage;
+    assert_eq!(all.sessions.len(), 3, "codex comes in, cursor is too old");
+    assert_eq!(all.most_read[0].reads, 2);
 }

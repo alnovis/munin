@@ -187,6 +187,20 @@ pub(super) const SCOPE_FILTER: &str = "
         ELSE 1
     END";
 
+/// The scope of SCOPE_FILTER for a usage log row, which knows only the
+/// project of the call, in column `r.project`.
+pub(super) const LOG_SCOPE_FILTER: &str = "
+    CASE :scope
+        WHEN 0 THEN r.project = :project
+        WHEN 1 THEN r.project = :project
+            OR r.project IN (
+                SELECT peer.project FROM group_members own
+                JOIN group_members peer ON peer.group_name = own.group_name
+                WHERE own.project = :project)
+        WHEN 2 THEN r.project IN (SELECT project FROM group_members WHERE group_name = :group)
+        ELSE 1
+    END";
+
 impl Store {
     /// Full-text search ranked by relevance times decay. Ranking covers every
     /// match before the limit is applied.

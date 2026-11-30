@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use rusqlite::named_params;
 
-use super::search::{MS_PER_DAY, SCOPE_FILTER, Scope, check_limit};
-use super::stat::{FADING_BELOW, TagCount};
+use super::search::{LOG_SCOPE_FILTER, MS_PER_DAY, SCOPE_FILTER, Scope, check_limit};
+use super::stat::{FADING_BELOW, STAT_WEEKS, TagCount};
 use super::{Store, owner_from_columns};
 use crate::error::Result;
 use crate::model::{Kind, Owner};
@@ -29,6 +29,24 @@ pub struct Review {
     pub single_use_tags: Section<SingleUseTag>,
     /// Newest first.
     pub untagged: Section<ReviewEntry>,
+    /// Searches that returned nothing in the last `STAT_WEEKS` weeks, most
+    /// frequent first.
+    pub empty_searches: Section<EmptySearch>,
+    /// Active entries older than `unused_after_days` that no search returned
+    /// and no get read within that window, oldest first. Empty until the
+    /// usage log is that old.
+    pub unused: Section<ReviewEntry>,
+    /// Two half-lives.
+    pub unused_after_days: i64,
+    /// Age of the usage log, `None` while it is empty.
+    pub log_age_days: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmptySearch {
+    pub query: String,
+    pub times: i64,
+    pub last_ms: i64,
 }
 
 /// Up to the limit of items, and how many there are in all.
@@ -159,12 +177,80 @@ impl Store {
             .query_map(params, entry)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
+        let sql = format!(
+            "SELECT r.query, COUNT(*) AS n, MAX(r.at) FROM reads r
+             WHERE r.tool = 'search' AND r.results = 0 AND r.query IS NOT NULL
+               AND r.at >= :from AND ({LOG_SCOPE_FILTER})
+             GROUP BY r.query
+             ORDER BY n DESC, MAX(r.at) DESC"
+        );
+        let empty_searches = self
+            .conn
+            .prepare(&sql)?
+            .query_map(
+                named_params! {
+                    ":from": now_ms - STAT_WEEKS as i64 * 7 * MS_PER_DAY,
+                    ":scope": scope,
+                    ":project": project,
+                    ":group": group,
+                },
+                |row| {
+                    Ok(EmptySearch {
+                        query: row.get(0)?,
+                        times: row.get(1)?,
+                        last_ms: row.get(2)?,
+                    })
+                },
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        // Logging started with the first session or read anywhere; before the
+        // log covers the whole window, every entry would look unused.
+        let log_start: Option<i64> = self.conn.query_row(
+            "SELECT MIN(m) FROM (SELECT MIN(started_at) AS m FROM sessions
+                                 UNION ALL SELECT MIN(at) FROM reads)",
+            [],
+            |row| row.get(0),
+        )?;
+        let unused_after_days = (2.0 * self.half_life_days).round() as i64;
+        let cutoff = now_ms - unused_after_days * MS_PER_DAY;
+        let unused = match log_start {
+            Some(start) if start <= cutoff => {
+                let sql = format!(
+                    "SELECT {columns} FROM entries e
+                     WHERE e.status = 'active' AND e.created_at < :cutoff
+                       AND NOT EXISTS (SELECT 1 FROM read_hits h
+                                       JOIN reads r ON r.id = h.read_id
+                                       WHERE h.entry_id = e.id AND r.at >= :cutoff)
+                       AND ({SCOPE_FILTER})
+                     ORDER BY e.created_at, e.id"
+                );
+                self.conn
+                    .prepare(&sql)?
+                    .query_map(
+                        named_params! {
+                            ":cutoff": cutoff,
+                            ":scope": scope,
+                            ":project": project,
+                            ":group": group,
+                        },
+                        entry,
+                    )?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+            }
+            _ => Vec::new(),
+        };
+
         Ok(Review {
             duplicates,
             fading: section(fading, limit),
             similar_tags,
             single_use_tags: section(single_use_tags, limit),
             untagged: section(untagged, limit),
+            empty_searches: section(empty_searches, limit),
+            unused: section(unused, limit),
+            unused_after_days,
+            log_age_days: log_start.map(|start| (now_ms - start).max(0) / MS_PER_DAY),
         })
     }
 }

@@ -1,6 +1,6 @@
 use rusqlite::named_params;
 
-use super::search::{KindCounts, MS_PER_DAY, SCOPE_FILTER, SCOPE_PROJECT, Scope};
+use super::search::{KindCounts, LOG_SCOPE_FILTER, MS_PER_DAY, SCOPE_FILTER, SCOPE_PROJECT, Scope};
 use super::{Store, owner_from_columns};
 use crate::error::Result;
 use crate::model::Owner;
@@ -10,6 +10,7 @@ use crate::time::week_start_ms;
 pub const FADING_BELOW: f64 = 0.5;
 pub const STAT_WEEKS: usize = 8;
 pub const STAT_TOP_TAGS: usize = 5;
+pub const STAT_MOST_READ: usize = 5;
 
 /// What memory holds in a scope and how it grows; see `munin stat`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +35,37 @@ pub struct Stat {
     /// Owners with active entries, most entries first, then the most recently
     /// written; empty in project scope.
     pub owners: Vec<OwnerStat>,
+    /// What the usage log holds for the same `STAT_WEEKS` weeks.
+    pub usage: Usage,
+}
+
+/// Reads in a scope, from the usage log. Sessions count by the project they
+/// started in, reads by the current project of the call.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// Sessions by client, most sessions first.
+    pub sessions: Vec<ClientSessions>,
+    pub searches: i64,
+    /// Searches that returned nothing.
+    pub empty_searches: i64,
+    /// Entries read most often with `get`, most reads first.
+    pub most_read: Vec<ReadCount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientSessions {
+    /// The client's name from `initialize`, `None` when it sent none.
+    pub client: Option<String>,
+    pub sessions: i64,
+    /// Sessions with at least one search.
+    pub searched: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadCount {
+    pub id: i64,
+    pub summary: String,
+    pub reads: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +195,8 @@ impl Store {
                 .collect::<rusqlite::Result<_>>()?
         };
 
+        let usage = self.usage(scope, project.as_deref(), group.as_deref(), first)?;
+
         Ok(Stat {
             oldest_ms,
             newest_ms,
@@ -178,6 +212,82 @@ impl Store {
             untagged,
             top_tags: tags.into_iter().take(STAT_TOP_TAGS).collect(),
             owners,
+            usage,
+        })
+    }
+
+    /// The usage log since `from_ms`, for scope parameters as `scope_params`
+    /// returns.
+    fn usage(
+        &self,
+        scope: i64,
+        project: Option<&str>,
+        group: Option<&str>,
+        from_ms: i64,
+    ) -> Result<Usage> {
+        let params = named_params! {
+            ":from": from_ms,
+            ":scope": scope,
+            ":project": project,
+            ":group": group,
+        };
+
+        // The sessions table is aliased `r` so LOG_SCOPE_FILTER applies to it.
+        let sql = format!(
+            "SELECT r.client, COUNT(*) AS n,
+                    COALESCE(SUM(EXISTS (SELECT 1 FROM reads x
+                                         WHERE x.session_id = r.id AND x.tool = 'search')), 0)
+             FROM sessions r
+             WHERE r.started_at >= :from AND ({LOG_SCOPE_FILTER})
+             GROUP BY r.client
+             ORDER BY n DESC, r.client"
+        );
+        let sessions = self
+            .conn
+            .prepare(&sql)?
+            .query_map(params, |row| {
+                Ok(ClientSessions {
+                    client: row.get(0)?,
+                    sessions: row.get(1)?,
+                    searched: row.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+
+        let sql = format!(
+            "SELECT COUNT(*), COALESCE(SUM(r.results = 0), 0) FROM reads r
+             WHERE r.tool = 'search' AND r.at >= :from AND ({LOG_SCOPE_FILTER})"
+        );
+        let (searches, empty_searches) = self
+            .conn
+            .query_row(&sql, params, |row| Ok((row.get(0)?, row.get(1)?)))?;
+
+        let sql = format!(
+            "SELECT h.entry_id, e.summary, COUNT(*) AS n FROM read_hits h
+             JOIN reads r ON r.id = h.read_id
+             JOIN entries e ON e.id = h.entry_id
+             WHERE r.tool = 'get' AND r.at >= :from AND ({LOG_SCOPE_FILTER})
+             GROUP BY h.entry_id
+             ORDER BY n DESC, h.entry_id
+             LIMIT {STAT_MOST_READ}"
+        );
+        let most_read = self
+            .conn
+            .prepare(&sql)?
+            .query_map(params, |row| {
+                Ok(ReadCount {
+                    id: row.get(0)?,
+                    summary: row.get(1)?,
+                    reads: row.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+
+        Ok(Usage {
+            sessions,
+            searches,
+            empty_searches,
+            most_read,
         })
     }
 

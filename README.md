@@ -28,7 +28,8 @@ your machine, and every MCP client on it shares the same memory.
 - **Errors an agent can act on.** Bad input is rejected with the field and
   what is allowed, never silently turned into something else.
 - **Local by construction.** One binary and one file. No network access, no
-  telemetry, nothing running in the background.
+  telemetry, nothing running in the background. Which entries get read is
+  logged only into that same file, for `munin stat` and `munin review`.
 
 ## How it works
 

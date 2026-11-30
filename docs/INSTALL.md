@@ -77,9 +77,9 @@ Munin and not only reach it: see [CONNECTING.md](CONNECTING.md).
 
 Replace the binary. A release that changes the database schema migrates it
 on first open, after which older releases refuse the file; such releases
-say so under `Migration` in the changelog. Before installing one, back up the
-database as described in [USAGE.md](USAGE.md#backups) if you may want to go
-back.
+say so under `Migration` in the changelog. Since 0.2.8 Munin saves a copy of
+the database next to it before migrating, so going back needs no backup made
+by hand; [USAGE.md](USAGE.md#backups) has the steps.
 
 MCP servers that are already running keep the old binary until their client
 restarts them. In Claude Code, reconnect munin with `/mcp`, or restart the

@@ -126,6 +126,16 @@ impl Session {
         result["content"][0]["text"].as_str().unwrap().to_owned()
     }
 
+    // Rows of one text column from the session's database.
+    fn rows(&self, sql: &str) -> Vec<String> {
+        let conn = rusqlite::Connection::open(self._tmp.path().join("munin.db")).unwrap();
+        let mut stmt = conn.prepare(sql).unwrap();
+        stmt.query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
     fn finish(mut self) {
         drop(self.stdin.take());
         for _ in 0..100 {
@@ -220,6 +230,46 @@ fn tools_carry_annotations() {
         );
         assert_eq!(a["openWorldHint"], json!(false), "{name}: {a}");
     }
+    s.finish();
+}
+
+// Check that the session and every read land in the usage log: hits for
+// search and get, none for list, and a search that found nothing.
+#[test]
+fn reads_are_logged() {
+    let mut s = Session::start();
+    let id = s.ok(
+        "append_memory",
+        json!({ "kind": "note", "summary": "wal mode" }),
+    )["id"]
+        .as_i64()
+        .unwrap();
+    s.ok("search_memory", json!({ "query": "wal" }));
+    s.ok("search_memory", json!({ "query": "nothing here" }));
+    s.ok("get_entry", json!({ "id": id }));
+    s.ok("list_memory", json!({}));
+    s.ok("get_active_tags", json!({}));
+
+    assert_eq!(
+        s.rows("SELECT client || ' ' || project FROM sessions"),
+        vec!["munin-test scry-repo"]
+    );
+    assert_eq!(
+        s.rows(
+            "SELECT source || ' ' || tool || ' ' || IFNULL(query, '-') || ' ' || results \
+             || ' ' || (session_id = (SELECT id FROM sessions)) FROM reads ORDER BY id"
+        ),
+        vec![
+            "mcp search wal 1 1",
+            "mcp search nothing here 0 1",
+            "mcp get - 1 1",
+            "mcp list - 1 1",
+        ]
+    );
+    assert_eq!(
+        s.rows("SELECT read_id || ' ' || entry_id || ' ' || rank FROM read_hits ORDER BY read_id"),
+        vec![format!("1 {id} 1"), format!("3 {id} 1")]
+    );
     s.finish();
 }
 

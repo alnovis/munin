@@ -244,6 +244,41 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
             );
         }
     }
+
+    let usage = &stat.usage;
+    if usage.sessions.is_empty() && usage.searches == 0 && usage.most_read.is_empty() {
+        out.push_str("\nusage log (last 8 weeks): nothing logged yet\n");
+        return out;
+    }
+    out.push_str("\nusage log (last 8 weeks)\n");
+    if !usage.sessions.is_empty() {
+        let clients: Vec<String> = usage
+            .sessions
+            .iter()
+            .map(|c| {
+                format!(
+                    "{} {}, {} with a search",
+                    c.client.as_deref().unwrap_or("unknown"),
+                    c.sessions,
+                    c.searched
+                )
+            })
+            .collect();
+        let _ = writeln!(out, "  sessions   {}", clients.join("; "));
+    }
+    let _ = writeln!(
+        out,
+        "  searches   {}, {} found nothing",
+        usage.searches, usage.empty_searches
+    );
+    for (i, read) in usage.most_read.iter().enumerate() {
+        let label = if i == 0 { "most read" } else { "" };
+        let _ = writeln!(
+            out,
+            "  {label:9}  #{} read {} times: {}",
+            read.id, read.reads, read.summary
+        );
+    }
     out
 }
 
@@ -256,10 +291,11 @@ pub fn review(review: &Review, scope: &str) -> String {
         + review.similar_tags.total
         + review.single_use_tags.total
         + review.untagged.total
+        + review.empty_searches.total
+        + review.unused.total
         == 0;
     if empty {
         out.push_str("nothing to review\n");
-        return out;
     }
 
     let d = &review.duplicates;
@@ -337,6 +373,55 @@ pub fn review(review: &Review, scope: &str) -> String {
     if s.total + t.total + u.total > 0 {
         out.push_str(
             "\ntags are immutable: fixing one entry's tags means superseding it with a new entry\n",
+        );
+    }
+
+    let q = &review.empty_searches;
+    if q.total > 0 {
+        let _ = writeln!(
+            out,
+            "\nsearches that found nothing ({}): what memory lacks, or words agents do not \
+             find it by",
+            q.total
+        );
+        let width = q
+            .items
+            .iter()
+            .map(|x| x.query.chars().count())
+            .max()
+            .unwrap_or(0)
+            + 2;
+        for search in &q.items {
+            let _ = writeln!(
+                out,
+                "  {:width$}  {} times, last {}",
+                format!("\"{}\"", search.query),
+                search.times,
+                date(search.last_ms)
+            );
+        }
+        more(&mut out, q);
+    }
+
+    let n = &review.unused;
+    if n.total > 0 {
+        let _ = writeln!(
+            out,
+            "\nunused entries ({}): no search returned them and no one read them in {} days",
+            n.total, review.unused_after_days
+        );
+        for e in &n.items {
+            review_entry(&mut out, e, "  ");
+        }
+        more(&mut out, n);
+    }
+    if let Some(age) = review.log_age_days
+        && age < review.unused_after_days
+    {
+        let _ = writeln!(
+            out,
+            "\nunused entries are listed once the usage log is {} days old; it is {age} now",
+            review.unused_after_days
         );
     }
     out

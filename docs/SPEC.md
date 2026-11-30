@@ -87,6 +87,37 @@ that project (section 4). A group that still owns entries cannot be deleted.
 - Every status change is written to an `events` table: entry id, event,
   reason, timestamp. History is reconstructed from it.
 
+### 3.1 Usage log
+
+Munin records which entries are read, so `munin stat` and `munin review`
+(section 6.2) can tell which entries are actually used and what agents
+searched for without finding anything. The log stays in the same local
+file; nothing leaves the machine.
+
+- `sessions`: one row per `munin serve` process, written when the client
+  sends `initialize`: id, start time, the client's name from `clientInfo`,
+  and the project resolved from the server's working directory (null when
+  it does not resolve). A session is therefore the lifetime of one server
+  process. Claude Code starts one per conversation; a client that keeps one
+  server for many conversations makes a session span all of them.
+- `reads`: one row per read: id, session (null outside `munin serve`),
+  source (`mcp` or `cli`), what was read (`search`, `get`, `list`, `brief`),
+  the query text for `search`, the current project, the number of results,
+  and the time. The task lookup of the prompt hook is a `cli` search.
+- `read_hits`: for `search`, every returned entry with its rank (1 first);
+  for `get`, the one entry read. `list` and `brief` record no hits: being
+  shown in an overview is not a sign that an entry was used.
+
+`munin tags`, `munin stat` and `munin review` are not logged. Like `events`,
+the three tables are append-only and refuse updates and deletes; nothing
+prunes them. A search writes one row and up to 15 hits, so 100 searches a
+day add about 10 MB a year; the database size is shown by `munin stat`.
+
+Logging never changes a result: ranking does not use the log, and every tool
+returns what it would return without it. A read whose log write fails (a
+busy or read-only database) still returns its result; the read is just not
+logged.
+
 ## 4. Search and ranking
 
 - Query: free text. Unquoted words are OR-ed; quoted phrases match as
@@ -152,7 +183,10 @@ server touches only the local database. `destructiveHint` is false
 everywhere: nothing is overwritten (section 3). `append_memory` and
 `retract_memory` are not read-only; the rest are. Every tool except
 `append_memory` is idempotent: a second `retract_memory` of the same entry
-fails with a conflict and changes nothing.
+fails with a conflict and changes nothing. The reading tools write to the
+usage log (section 3.1) and still count as read-only, because the log never
+changes what any tool returns; if ranking ever uses the log, these hints
+have to be revisited.
 
 Errors are returned as MCP tool errors with a message the agent can act on:
 which field is wrong and what is allowed.
@@ -230,7 +264,12 @@ Both share these definitions:
 - tags in use, single-use tags, active entries without tags, and the 5 most
   used tags;
 - with `--scope all` or a group, one line per owner (project or group):
-  active entries and the date of the newest one.
+  active entries and the date of the newest one;
+- from the usage log (section 3.1), for the last 8 weeks: sessions by
+  client and how many of them searched at least once, searches that
+  returned nothing, and the 5 entries read most often with `get`. Sessions
+  are counted by the project they started in, reads by the current project
+  of the call.
 
 `munin review` lists, in this order, up to `--limit` items per section
 (default 20, maximum 200), each with the ids involved:
@@ -242,6 +281,13 @@ Both share these definitions:
 3. Similar tags, with the use count of each, so the more used one can be
    preferred from now on.
 4. Single-use tags and active entries without tags.
+5. Searches that found nothing in the last 8 weeks, most frequent query
+   first: what memory lacks, or words it is recorded under that agents do
+   not use.
+6. Unused entries: active entries older than two half-lives (60 days by
+   default) that no search returned and no `get` read within that window.
+   The section stays empty until the usage log is that old, so entries are
+   not reported as unused only because logging started recently.
 
 Tags are immutable (section 3), so sections 3 and 4 report how well agents
 keep the tag vocabulary rather than offer a fix; correcting one entry means
