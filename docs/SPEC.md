@@ -168,6 +168,8 @@ munin retract <id> --reason R
 munin tags [--scope ...] [--group G] [--project P] [--limit N]
 munin list [--scope ...] [--group G] [--project P] [--kind K] [--inactive] [--limit N]   # newest first, no query
 munin brief [--project P]         # counts, tags, newest decisions; for a SessionStart hook
+munin stat [--scope ...] [--group G] [--project P]               # what memory holds, how it grows (6.2)
+munin review [--scope ...] [--group G] [--project P] [--limit N] # what needs a human look (6.2)
 munin protocol                    # print the agent protocol (section 6.1)
 munin config                      # task number formats in effect; reports a broken config
 munin hook stop|pre-compact|prompt   # Claude Code hooks, input on stdin
@@ -194,6 +196,57 @@ the tools of the installed version.
   that support the field put it into the model's context with no setup.
 - `munin protocol` prints the same text, for clients that ignore
   `instructions`. It prints only and never edits files.
+
+### 6.2 Statistics and review
+
+`munin stat` and `munin review` are for the human who owns the memory, not
+for agents: they are CLI only, with no MCP tool, and print text only. Both
+take scope as in section 4. Their text output may change in any release, so
+`--json` is refused with an error rather than ignored.
+
+Both share these definitions:
+
+- **Fading**: an active `bugfix` or `note` whose decay (section 4) is below
+  0.5, that is, older than one half-life.
+- **Single-use tag**: a tag carried by exactly one active entry in scope.
+- **Similar tags**: two tags in use that become equal once `-` and `_` are
+  removed and one trailing `s` is dropped (`hook`, `hooks`; `claude-code`,
+  `claudecode`), or, when both are at least 5 characters long, differ by one
+  edit (`schema`, `shema`) that does not touch a digit, so task tags such as
+  `gh-12` and `gh-13` stay apart.
+- **Possible duplicates**: two active entries in scope whose summaries share
+  at least 60% of their words (Jaccard over the sets of words, split as in
+  search, lower case, words shorter than 3 characters ignored).
+
+`munin stat` prints:
+
+- the scope, the size of the database file, and the dates of the oldest and
+  newest entry in scope;
+- entries by status (`active`, `superseded`, `retracted`), and active
+  entries by kind;
+- how many of the active `bugfix` and `note` entries are fading;
+- entries recorded in each of the last 8 weeks (weeks start on Monday,
+  UTC), any status, so a drop to zero is visible;
+- tags in use, single-use tags, active entries without tags, and the 5 most
+  used tags;
+- with `--scope all` or a group, one line per owner (project or group):
+  active entries and the date of the newest one.
+
+`munin review` lists, in this order, up to `--limit` items per section
+(default 20, maximum 200), each with the ids involved:
+
+1. Possible duplicates, newest pair first, with the command that retracts
+   the newer one: `munin retract <newer> --reason "duplicate of <older>"`.
+2. Fading entries, oldest first. One that holds a lasting decision should
+   be recorded again as `decision` with `--supersedes <id>`.
+3. Similar tags, with the use count of each, so the more used one can be
+   preferred from now on.
+4. Single-use tags and active entries without tags.
+
+Tags are immutable (section 3), so sections 3 and 4 report how well agents
+keep the tag vocabulary rather than offer a fix; correcting one entry means
+superseding it. `munin review` exits 0 whatever it finds: it is a report,
+not a check.
 
 ## 7. Storage and configuration
 

@@ -313,3 +313,59 @@ fn tags_list() {
     assert_eq!(tags[0]["total"], 2);
     assert_eq!(tags[1]["tag"], "wal");
 }
+
+// Check that stat counts and review lists the same memory, and that review
+// prints the command that resolves a duplicate.
+#[test]
+fn stat_and_review() {
+    let sb = Sandbox::new();
+    let first = sb.add(&[
+        "--kind",
+        "decision",
+        "--summary",
+        "retry failed uploads three times",
+        "--tag",
+        "hook",
+    ]);
+    let second = sb.add(&[
+        "--kind",
+        "note",
+        "--summary",
+        "retry failed uploads five times",
+        "--tag",
+        "hooks",
+    ]);
+
+    let stat = sb.ok(&["stat"]);
+    assert!(
+        stat.contains("2 active, 0 superseded, 0 retracted"),
+        "{stat}"
+    );
+    assert!(stat.contains("1 decision, 0 architecture"), "{stat}");
+    assert!(stat.contains("2 in use, 2 used once"), "{stat}");
+    assert!(stat.contains("recorded per week"), "{stat}");
+
+    let review = sb.ok(&["review"]);
+    assert!(review.contains("possible duplicates (1)"), "{review}");
+    assert!(
+        review.contains(&format!(
+            "munin retract {second} --reason \"duplicate of #{first}\""
+        )),
+        "{review}"
+    );
+    assert!(review.contains("hook (1)  ~  hooks (1)"), "{review}");
+
+    let empty = sb.ok(&["review", "--project", "elsewhere"]);
+    assert!(empty.contains("nothing to review"), "{empty}");
+}
+
+#[test]
+fn stat_and_review_refuse_json() {
+    let sb = Sandbox::new();
+    for args in [&["--json", "stat"][..], &["review", "--json"][..]] {
+        let (code, err) = sb.fail(args);
+        assert_eq!(code, 1);
+        assert!(err.contains("--json is not supported"), "{err}");
+    }
+    assert!(!sb.db.exists(), "refused before the database is opened");
+}

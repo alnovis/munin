@@ -12,6 +12,7 @@ pub mod time;
 pub use error::{Error, Result};
 pub use model::{Entry, Event, EventKind, Group, Kind, NewEntry, Owner, Status};
 pub use store::{
-    Brief, BriefEntry, Card, KindCounts, ListQuery, Listed, Options, Overview, Scope, ScopeKind,
-    SearchQuery, Store, TagUse,
+    Brief, BriefEntry, Card, Duplicate, KindCounts, ListQuery, Listed, Options, Overview,
+    OwnerStat, Review, ReviewEntry, Scope, ScopeKind, SearchQuery, Section, SimilarTags,
+    SingleUseTag, Stat, Store, TagCount, TagUse, WeekCount,
 };

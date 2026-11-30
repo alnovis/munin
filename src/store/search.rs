@@ -15,7 +15,7 @@ pub const MAX_OVERVIEW_LIMIT: usize = 200;
 /// Tags used within this window rank above tags that were only used before it.
 pub const RECENT_TAG_DAYS: i64 = 60;
 
-const MS_PER_DAY: i64 = 86_400_000;
+pub(super) const MS_PER_DAY: i64 = 86_400_000;
 
 /// Which entries a search or a tag listing sees, relative to the current project.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,12 +168,12 @@ pub struct Listed {
 }
 
 // Codes bound to :scope in SCOPE_FILTER.
-const SCOPE_PROJECT: i64 = 0;
+pub(super) const SCOPE_PROJECT: i64 = 0;
 const SCOPE_OWN_GROUPS: i64 = 1;
 const SCOPE_ONE_GROUP: i64 = 2;
 const SCOPE_ALL: i64 = 3;
 
-const SCOPE_FILTER: &str = "
+pub(super) const SCOPE_FILTER: &str = "
     CASE :scope
         WHEN 0 THEN e.project = :project
         WHEN 1 THEN e.project = :project
@@ -299,30 +299,7 @@ impl Store {
     pub fn brief(&self, project: &str, now_ms: i64) -> Result<Brief> {
         let project = normalize_name("project", project)?;
         let (scope, group) = self.resolve_scope(&project, None)?;
-
-        let mut active = KindCounts::default();
-        let sql = format!(
-            "SELECT e.kind, COUNT(*) FROM entries e
-             WHERE e.status = 'active' AND ({SCOPE_FILTER})
-             GROUP BY e.kind"
-        );
-        let counts = self
-            .conn
-            .prepare(&sql)?
-            .query_map(
-                named_params! { ":scope": scope, ":project": project, ":group": group },
-                |row| Ok((row.get::<_, Kind>(0)?, row.get::<_, i64>(1)?)),
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (kind, n) in counts {
-            match kind {
-                Kind::Decision => active.decision = n,
-                Kind::Architecture => active.architecture = n,
-                Kind::Bugfix => active.bugfix = n,
-                Kind::Note => active.note = n,
-                Kind::Howto => active.howto = n,
-            }
-        }
+        let active = self.active_kinds(scope, Some(&project), group.as_deref())?;
 
         let sql = format!(
             "SELECT e.id, e.project, e.group_name, e.kind, e.summary FROM entries e
@@ -463,9 +440,42 @@ impl Store {
         Ok((listed, total))
     }
 
+    /// Active entries by kind, for scope parameters as `scope_params` returns.
+    pub(super) fn active_kinds(
+        &self,
+        scope: i64,
+        project: Option<&str>,
+        group: Option<&str>,
+    ) -> Result<KindCounts> {
+        let mut active = KindCounts::default();
+        let sql = format!(
+            "SELECT e.kind, COUNT(*) FROM entries e
+             WHERE e.status = 'active' AND ({SCOPE_FILTER})
+             GROUP BY e.kind"
+        );
+        let counts = self
+            .conn
+            .prepare(&sql)?
+            .query_map(
+                named_params! { ":scope": scope, ":project": project, ":group": group },
+                |row| Ok((row.get::<_, Kind>(0)?, row.get::<_, i64>(1)?)),
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (kind, n) in counts {
+            match kind {
+                Kind::Decision => active.decision = n,
+                Kind::Architecture => active.architecture = n,
+                Kind::Bugfix => active.bugfix = n,
+                Kind::Note => active.note = n,
+                Kind::Howto => active.howto = n,
+            }
+        }
+        Ok(active)
+    }
+
     /// Scope code, project and group bound into SCOPE_FILTER. Every scope
     /// except `All` is relative to a project, so only `All` works without one.
-    fn scope_params(
+    pub(super) fn scope_params(
         &self,
         project: Option<&str>,
         scope: Option<&Scope>,
@@ -579,7 +589,7 @@ pub(crate) fn fts_query(text: &str) -> Result<String> {
     Ok(phrases.join(" OR "))
 }
 
-fn check_limit(limit: Option<usize>, default: usize, max: usize) -> Result<usize> {
+pub(super) fn check_limit(limit: Option<usize>, default: usize, max: usize) -> Result<usize> {
     match limit {
         None => Ok(default),
         Some(n) if (1..=max).contains(&n) => Ok(n),

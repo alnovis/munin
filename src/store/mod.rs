@@ -1,10 +1,17 @@
+mod review;
 mod schema;
 mod search;
+mod stat;
 
+pub use review::{
+    DEFAULT_REVIEW_LIMIT, DUPLICATE_AT_LEAST, Duplicate, MAX_REVIEW_LIMIT, Review, ReviewEntry,
+    Section, SimilarTags, SingleUseTag,
+};
 pub use search::{
     Brief, BriefEntry, Card, KindCounts, ListQuery, Listed, Overview, Scope, ScopeKind,
     SearchQuery, TagUse,
 };
+pub use stat::{FADING_BELOW, OwnerStat, STAT_TOP_TAGS, STAT_WEEKS, Stat, TagCount, WeekCount};
 
 use std::path::Path;
 use std::time::Duration;

@@ -1,7 +1,13 @@
 use std::fmt::Write;
 
 use munin::time::format_utc;
-use munin::{Brief, Card, Entry, EventKind, Group, Listed, Status, TagUse};
+use munin::{
+    Brief, Card, Entry, EventKind, Group, Listed, Review, ReviewEntry, Section, Stat, Status,
+    TagUse,
+};
+
+/// Longest bar in the weekly chart of `stat`.
+const BAR_WIDTH: i64 = 40;
 
 pub fn listed(listed: &[Listed]) -> String {
     if listed.is_empty() {
@@ -158,6 +164,213 @@ pub fn tags(tags: &[TagUse]) -> String {
         );
     }
     out
+}
+
+/// `scope` names what was counted; `db_bytes` is the size of the database file.
+pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "scope     {scope}");
+    let _ = writeln!(out, "database  {}", size(db_bytes));
+    let (Some(oldest), Some(newest)) = (stat.oldest_ms, stat.newest_ms) else {
+        out.push_str("no entries\n");
+        return out;
+    };
+    let _ = writeln!(
+        out,
+        "entries   {} active, {} superseded, {} retracted; {} .. {}",
+        stat.active,
+        stat.superseded,
+        stat.retracted,
+        date(oldest),
+        date(newest)
+    );
+    let k = &stat.kinds;
+    let _ = writeln!(
+        out,
+        "kinds     {} decision, {} architecture, {} howto, {} bugfix, {} note",
+        k.decision, k.architecture, k.howto, k.bugfix, k.note
+    );
+    let _ = writeln!(
+        out,
+        "fading    {} of {} bugfix and note entries are older than one half-life",
+        stat.fading, stat.decaying
+    );
+    let _ = writeln!(
+        out,
+        "tags      {} in use, {} used once, {} active entries without tags",
+        stat.tags_in_use, stat.single_use_tags, stat.untagged
+    );
+    if !stat.top_tags.is_empty() {
+        let top: Vec<String> = stat
+            .top_tags
+            .iter()
+            .map(|t| format!("{} {}", t.tag, t.count))
+            .collect();
+        let _ = writeln!(out, "top tags  {}", top.join(", "));
+    }
+
+    out.push_str("\nrecorded per week (weeks start Monday, UTC)\n");
+    let most = stat.weeks.iter().map(|w| w.recorded).max().unwrap_or(0);
+    for week in &stat.weeks {
+        let bar = if most == 0 {
+            0
+        } else {
+            (week.recorded * BAR_WIDTH + most - 1) / most
+        };
+        let line = format!(
+            "  {}  {:>4}  {}",
+            date(week.start_ms),
+            week.recorded,
+            "#".repeat(bar as usize)
+        );
+        let _ = writeln!(out, "{}", line.trim_end());
+    }
+
+    if !stat.owners.is_empty() {
+        out.push_str("\nactive entries by owner\n");
+        let width = stat
+            .owners
+            .iter()
+            .map(|o| o.owner.to_string().len())
+            .max()
+            .unwrap_or(0);
+        for o in &stat.owners {
+            let _ = writeln!(
+                out,
+                "  {:width$}  {:>4}  newest {}",
+                o.owner.to_string(),
+                o.active,
+                date(o.newest_ms)
+            );
+        }
+    }
+    out
+}
+
+/// `scope` names what was reviewed.
+pub fn review(review: &Review, scope: &str) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "review of {scope}");
+    let empty = review.duplicates.total
+        + review.fading.total
+        + review.similar_tags.total
+        + review.single_use_tags.total
+        + review.untagged.total
+        == 0;
+    if empty {
+        out.push_str("nothing to review\n");
+        return out;
+    }
+
+    let d = &review.duplicates;
+    if d.total > 0 {
+        let _ = writeln!(out, "\npossible duplicates ({})", d.total);
+        for pair in &d.items {
+            let _ = writeln!(
+                out,
+                "  #{} and #{}, {:.0}% of words shared",
+                pair.newer.id,
+                pair.older.id,
+                pair.similarity * 100.0
+            );
+            review_entry(&mut out, &pair.newer, "    ");
+            review_entry(&mut out, &pair.older, "    ");
+            let _ = writeln!(
+                out,
+                "    munin retract {} --reason \"duplicate of #{}\"",
+                pair.newer.id, pair.older.id
+            );
+        }
+        more(&mut out, d);
+    }
+
+    let f = &review.fading;
+    if f.total > 0 {
+        let _ = writeln!(
+            out,
+            "\nfading entries ({}): one that holds a lasting decision should be recorded \
+             again with --kind decision --supersedes <id>",
+            f.total
+        );
+        for e in &f.items {
+            review_entry(&mut out, e, "  ");
+        }
+        more(&mut out, f);
+    }
+
+    let s = &review.similar_tags;
+    if s.total > 0 {
+        let _ = writeln!(
+            out,
+            "\nsimilar tags ({}): prefer the more used one from now on",
+            s.total
+        );
+        for pair in &s.items {
+            let _ = writeln!(
+                out,
+                "  {} ({})  ~  {} ({})",
+                pair.more_used.tag, pair.more_used.count, pair.less_used.tag, pair.less_used.count
+            );
+        }
+        more(&mut out, s);
+    }
+
+    let t = &review.single_use_tags;
+    if t.total > 0 {
+        let _ = writeln!(out, "\nsingle-use tags ({})", t.total);
+        let width = t.items.iter().map(|x| x.tag.len()).max().unwrap_or(0);
+        for tag in &t.items {
+            let _ = writeln!(out, "  {:width$}  on #{}", tag.tag, tag.entry_id);
+        }
+        more(&mut out, t);
+    }
+
+    let u = &review.untagged;
+    if u.total > 0 {
+        let _ = writeln!(out, "\nactive entries without tags ({})", u.total);
+        for e in &u.items {
+            review_entry(&mut out, e, "  ");
+        }
+        more(&mut out, u);
+    }
+
+    if s.total + t.total + u.total > 0 {
+        out.push_str(
+            "\ntags are immutable: fixing one entry's tags means superseding it with a new entry\n",
+        );
+    }
+    out
+}
+
+fn review_entry(out: &mut String, e: &ReviewEntry, indent: &str) {
+    let _ = writeln!(
+        out,
+        "{indent}#{}  {}  {}  {}d  {}",
+        e.id, e.kind, e.owner, e.age_days, e.summary
+    );
+}
+
+fn more<T>(out: &mut String, section: &Section<T>) {
+    if section.total > section.items.len() {
+        let _ = writeln!(
+            out,
+            "  ... and {} more; raise --limit to see them",
+            section.total - section.items.len()
+        );
+    }
+}
+
+fn date(ms: i64) -> String {
+    format_utc(ms)[..10].to_owned()
+}
+
+fn size(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    match bytes {
+        b if b < KB => format!("{b} B"),
+        b if b < KB * KB => format!("{:.1} KB", b as f64 / KB as f64),
+        b => format!("{:.1} MB", b as f64 / (KB * KB) as f64),
+    }
 }
 
 pub fn groups(groups: &[Group]) -> String {

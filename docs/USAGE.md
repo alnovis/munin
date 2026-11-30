@@ -10,6 +10,7 @@ next to each command.
 - [Search](#search)
 - [Superseding and retracting](#superseding-and-retracting)
 - [Groups](#groups)
+- [Looking after memory](#looking-after-memory)
 - [Command line](#command-line)
 - [Configuration](#configuration)
 - [Tasks](#tasks)
@@ -140,12 +141,41 @@ munin add --group platform --kind decision \
 
 The current project has to be a member of the group.
 
+## Looking after memory
+
+Memory is only as good as what agents put in it. Two commands show how it is
+going; they are for people, so agents have no MCP tool for them, and both
+take the scope flags of search.
+
+`munin stat` shows what memory holds and how it grows: entries by status and
+kind, how many `bugfix` and `note` entries are fading (older than one
+half-life), entries recorded in each of the last 8 weeks, and tag use. With
+`--scope all` or a group it adds a line per project and group. A week with
+no entries after a change to the agent setup is the first sign that agents
+stopped recording.
+
+`munin review` lists what needs a look, up to `--limit` items per section
+(default 20):
+
+| Section | What to do |
+|---------|------------|
+| Possible duplicates: summaries sharing 60% of their words | retract the newer one; the command is printed |
+| Fading entries | if one holds a lasting decision, record it again as `decision` with `--supersedes` |
+| Similar tags (`relay` and `relays`) | prefer the more used one from now on |
+| Single-use tags, entries without tags | nothing to run; a sign that agents do not reuse the tag vocabulary |
+
+Tags cannot be changed on an existing entry, so tag findings are a signal
+about how agents record rather than something to fix one by one. Both
+commands print text only and refuse `--json`: their output may change in any
+release.
+
 ## Command line
 
 The current project is resolved as described in
 [CONNECTING.md](CONNECTING.md#which-project-an-entry-lands-in); `--project`
-overrides it for one command. Every command takes `--json` for JSON output
-and `--db PATH` for another database file.
+overrides it for one command. Every command takes `--db PATH` for another
+database file, and every command except `stat` and `review` takes `--json`
+for JSON output.
 
 ```bash
 # Record
@@ -173,6 +203,10 @@ munin brief
 munin list                                  # current project (or its group)
 munin list --scope all --kind decision      # all decisions in every project
 munin list --inactive --limit 20            # include superseded and retracted
+
+# How memory grows, and what needs a look
+munin stat --scope all
+munin review --limit 50
 
 # What agents are told
 munin protocol

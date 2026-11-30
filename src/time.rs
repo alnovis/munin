@@ -19,6 +19,13 @@ pub fn format_utc(ms: i64) -> String {
     )
 }
 
+/// Start of the week (Monday 00:00 UTC) that contains `ms`.
+pub fn week_start_ms(ms: i64) -> i64 {
+    let days = ms.div_euclid(86_400_000);
+    // 1970-01-01 was a Thursday, three days after a Monday.
+    (days - (days + 3).rem_euclid(7)) * 86_400_000
+}
+
 /// Parses a UTC timestamp such as `2026-11-27T07:47:46.206Z` (as written in
 /// Claude Code transcripts) into Unix milliseconds.
 pub fn parse_utc_ms(s: &str) -> Option<i64> {
@@ -73,6 +80,21 @@ mod tests {
         assert_eq!(format_utc(1_700_000_000_000), "2023-11-14 22:13 UTC");
         assert_eq!(format_utc(951_782_400_000), "2000-02-29 00:00 UTC");
         assert_eq!(format_utc(-60_000), "1969-12-31 23:59 UTC");
+    }
+
+    #[test]
+    fn weeks_start_on_monday() {
+        let monday = parse_utc_ms("2026-11-30T00:00:00Z").unwrap();
+        assert_eq!(week_start_ms(monday), monday);
+        assert_eq!(
+            week_start_ms(parse_utc_ms("2026-12-06T23:59:59Z").unwrap()),
+            monday
+        );
+        assert_eq!(
+            week_start_ms(monday - 1),
+            parse_utc_ms("2026-11-23T00:00:00Z").unwrap()
+        );
+        assert_eq!(format_utc(week_start_ms(0)), "1969-12-29 00:00 UTC");
     }
 
     #[test]

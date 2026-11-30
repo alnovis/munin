@@ -9,6 +9,13 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 ## [Unreleased]
 
 ### Added
+- `munin stat`: what memory holds and how it grows -- entries by status and
+  kind, fading `bugfix` and `note` entries, entries recorded in each of the
+  last 8 weeks, tag use, and a line per owner in a group or `--scope all`
+- `munin review`: what needs a human look -- possible duplicates with the
+  command that retracts one, fading entries, similar tags (`relay` and
+  `relays`), single-use tags and entries without tags. Both commands are
+  CLI only and print text only; `--json` is refused
 - Listed in the MCP Registry as `io.github.alnovis/munin`; each release
   publishes the new version there after crates.io
 

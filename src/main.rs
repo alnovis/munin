@@ -122,6 +122,25 @@ enum Command {
         #[arg(long)]
         project: Option<String>,
     },
+    /// Show what memory holds and how it grows: counts, fading entries, weekly records, tags
+    Stat {
+        #[command(flatten)]
+        scope: ScopeArgs,
+        /// Current project [env: MUNIN_PROJECT] [default: git root or directory name]
+        #[arg(long)]
+        project: Option<String>,
+    },
+    /// List what needs a human look: possible duplicates, fading entries, tag problems
+    Review {
+        #[command(flatten)]
+        scope: ScopeArgs,
+        /// Current project [env: MUNIN_PROJECT] [default: git root or directory name]
+        #[arg(long)]
+        project: Option<String>,
+        /// Items per section, 1 to 200 [default: 20]
+        #[arg(long)]
+        limit: Option<usize>,
+    },
     /// Show the task number formats in effect (~/.munin/config.toml or built in)
     Config,
     /// Print the protocol agents follow when using Munin
@@ -266,9 +285,17 @@ fn run(cli: Cli) -> CliResult<()> {
             print!("Task number formats, {source}:\n{}", patterns.describe());
             return Ok(());
         }
+        Command::Stat { .. } | Command::Review { .. } if json => {
+            return Err(
+                "--json is not supported by stat and review: they print text only, \
+                        and that text may change in any release"
+                    .into(),
+            );
+        }
         _ => {}
     }
-    let mut store = open_store(cli.db)?;
+    let db = db_path(cli.db)?;
+    let mut store = open_at(&db)?;
 
     match cli.command {
         Command::Protocol | Command::Hook(_) | Command::Config => unreachable!("handled above"),
@@ -386,8 +413,56 @@ fn run(cli: Cli) -> CliResult<()> {
                 text
             })
         }
+        Command::Stat { scope, project } => {
+            let scope = scope.resolve()?;
+            let project = scoped_project(scope.as_ref(), project.as_deref())?;
+            let stat = store.stat(project.as_deref(), scope.as_ref(), now_ms())?;
+            let label = scope_label(&store, scope.as_ref(), project.as_deref())?;
+            print!(
+                "{}",
+                render::stat(&stat, &label, std::fs::metadata(&db)?.len())
+            );
+            Ok(())
+        }
+        Command::Review {
+            scope,
+            project,
+            limit,
+        } => {
+            let scope = scope.resolve()?;
+            let project = scoped_project(scope.as_ref(), project.as_deref())?;
+            let review = store.review(project.as_deref(), scope.as_ref(), limit, now_ms())?;
+            let label = scope_label(&store, scope.as_ref(), project.as_deref())?;
+            print!("{}", render::review(&review, &label));
+            Ok(())
+        }
         Command::Group(command) => run_group(&mut store, command, json),
     }
+}
+
+// What a scope covers, in words, for the header of stat and review.
+fn scope_label(store: &Store, scope: Option<&Scope>, project: Option<&str>) -> CliResult<String> {
+    let project = match (scope, project) {
+        (Some(Scope::All), _) | (_, None) => return Ok("all projects and groups".to_owned()),
+        (Some(Scope::Group(Some(group))), _) => {
+            return Ok(format!(
+                "group {} and its projects",
+                group.trim().to_lowercase()
+            ));
+        }
+        (Some(Scope::Project), Some(project)) => return Ok(format!("project {project}")),
+        (_, Some(project)) => project,
+    };
+    let groups: Vec<String> = store
+        .groups(Some(project))?
+        .into_iter()
+        .map(|g| g.name)
+        .collect();
+    Ok(if groups.is_empty() {
+        format!("project {project}")
+    } else {
+        format!("project {project} and its groups {}", groups.join(", "))
+    })
 }
 
 fn run_group(store: &mut Store, command: GroupCommand, json: bool) -> CliResult<()> {
@@ -423,12 +498,19 @@ fn run_group(store: &mut Store, command: GroupCommand, json: bool) -> CliResult<
 }
 
 fn open_store(db: Option<PathBuf>) -> CliResult<Store> {
-    let path = match db {
+    open_at(&db_path(db)?)
+}
+
+fn db_path(db: Option<PathBuf>) -> CliResult<PathBuf> {
+    Ok(match db {
         Some(path) => path,
         None => config::db_path(env::var_os(config::ENV_DB), env::var_os("HOME"))?,
-    };
+    })
+}
+
+fn open_at(path: &Path) -> CliResult<Store> {
     let options = config::options(env::var(config::ENV_HALF_LIFE_DAYS).ok())?;
-    Ok(Store::open_with(&path, options)?)
+    Ok(Store::open_with(path, options)?)
 }
 
 // Entries for one task number, history included. Tracker keys (proj-123) are
