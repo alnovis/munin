@@ -201,6 +201,28 @@ fn lists_all_tools() {
     s.finish();
 }
 
+// Check that every tool declares all four hints, and that only append and
+// retract write.
+#[test]
+fn tools_carry_annotations() {
+    let mut s = Session::start();
+    let tools = s.request("tools/list", json!({}));
+    for tool in tools["result"]["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        let writes = matches!(name, "append_memory" | "retract_memory");
+        let a = &tool["annotations"];
+        assert_eq!(a["readOnlyHint"], json!(!writes), "{name}: {a}");
+        assert_eq!(a["destructiveHint"], json!(false), "{name}: {a}");
+        assert_eq!(
+            a["idempotentHint"],
+            json!(name != "append_memory"),
+            "{name}: {a}"
+        );
+        assert_eq!(a["openWorldHint"], json!(false), "{name}: {a}");
+    }
+    s.finish();
+}
+
 // Check the whole loop an agent goes through: record, search, read,
 // supersede, retract.
 #[test]

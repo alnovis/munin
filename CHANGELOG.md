@@ -8,6 +8,12 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- MCP tools declare annotations (`readOnlyHint`, `destructiveHint`,
+  `idempotentHint`, `openWorldHint`), so hosts can tell the five read-only
+  tools from `append_memory` and `retract_memory` when deciding whether to
+  ask for confirmation
+
 ## [0.2.5] - 2026-11-28
 
 ### Added

@@ -170,7 +170,13 @@ impl Server {
     }
 
     #[tool(
-        description = "Search memory before unfamiliar work. Returns compact cards; read a full entry with get_entry."
+        description = "Search memory before unfamiliar work. Returns compact cards; read a full entry with get_entry.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn search_memory(&self, Parameters(p): Parameters<SearchParams>) -> ToolResult {
         let scope = Scope::from_parts(p.scope.map(Into::into), p.group).map_err(message)?;
@@ -186,7 +192,13 @@ impl Server {
     }
 
     #[tool(
-        description = "List what memory holds, without a query: decisions, architecture and how-tos first, then bug fixes and notes, newest first. When total exceeds returned, narrow with kind or scope."
+        description = "List what memory holds, without a query: decisions, architecture and how-tos first, then bug fixes and notes, newest first. When total exceeds returned, narrow with kind or scope.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn list_memory(&self, Parameters(p): Parameters<ListParams>) -> ToolResult {
         let scope = Scope::from_parts(p.scope.map(Into::into), p.group).map_err(message)?;
@@ -200,13 +212,27 @@ impl Server {
         to_json(&self.store()?.overview(&query, now_ms()).map_err(message)?)
     }
 
-    #[tool(description = "Read one entry in full, with its supersede chain and events.")]
+    #[tool(
+        description = "Read one entry in full, with its supersede chain and events.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     async fn get_entry(&self, Parameters(p): Parameters<EntryParams>) -> ToolResult {
         to_json(&self.store()?.get(p.id).map_err(message)?)
     }
 
     #[tool(
-        description = "Record a decision, architecture fact, bug fix, note or how-to after finishing work. Use supersedes to replace an outdated entry."
+        description = "Record a decision, architecture fact, bug fix, note or how-to after finishing work. Use supersedes to replace an outdated entry.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
     )]
     async fn append_memory(&self, Parameters(p): Parameters<AppendParams>) -> ToolResult {
         let new = NewEntry {
@@ -223,7 +249,15 @@ impl Server {
         to_json(&store.get(id).map_err(message)?)
     }
 
-    #[tool(description = "Mark an entry as wrong, with the reason. The entry stays readable.")]
+    #[tool(
+        description = "Mark an entry as wrong, with the reason. The entry stays readable.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
     async fn retract_memory(&self, Parameters(p): Parameters<RetractParams>) -> ToolResult {
         let mut store = self.store()?;
         store.retract(p.id, &p.reason, now_ms()).map_err(message)?;
@@ -231,7 +265,13 @@ impl Server {
     }
 
     #[tool(
-        description = "List tags in use, most recently used first. Call before append_memory and reuse existing tags."
+        description = "List tags in use, most recently used first. Call before append_memory and reuse existing tags.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn get_active_tags(&self, Parameters(p): Parameters<TagsParams>) -> ToolResult {
         let scope = Scope::from_parts(p.scope.map(Into::into), p.group).map_err(message)?;
@@ -244,7 +284,13 @@ impl Server {
     }
 
     #[tool(
-        description = "List the groups the current project belongs to, with their member projects."
+        description = "List the groups the current project belongs to, with their member projects.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn list_groups(&self, Parameters(p): Parameters<GroupsParams>) -> ToolResult {
         let project = self.project(p.project.as_deref())?;

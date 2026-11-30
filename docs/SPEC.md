@@ -146,6 +146,14 @@ with `kind` or `scope`. An entry carries the fields of a search card
 (section 4) except `score`.
 `munin list` keeps its own order, newest first, for reading in a terminal.
 
+Every tool declares all four MCP annotations, so hosts can decide when to
+ask the user for confirmation. `openWorldHint` is false everywhere: the
+server touches only the local database. `destructiveHint` is false
+everywhere: nothing is overwritten (section 3). `append_memory` and
+`retract_memory` are not read-only; the rest are. Every tool except
+`append_memory` is idempotent: a second `retract_memory` of the same entry
+fails with a conflict and changes nothing.
+
 Errors are returned as MCP tool errors with a message the agent can act on:
 which field is wrong and what is allowed.
 
