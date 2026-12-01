@@ -62,7 +62,7 @@ node scripts/cover.mjs
 Draws the cover from `docs/images/logo.svg` (the lettering and the raven;
 `docs/images/emblem.svg` is the raven alone) in two variants: `cover` (ink on parchment, for the light GitHub theme) and
 `cover-dark` (parchment on ink, for the dark one). Each is written as
-`docs/images/<name>.svg` and rendered to `<name>.png` at 2560x1280 with
+`docs/images/<name>.svg` and rendered to `<name>.png` at 2560x640 with
 headless Chrome (`CHROME` overrides the path). The README picks one with a
 `<picture>` element and `prefers-color-scheme`. Node and Chrome are needed
 for this only, not for building Munin. Colours: parchment `#ece3cf`, ink

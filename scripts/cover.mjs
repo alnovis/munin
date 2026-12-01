@@ -2,7 +2,7 @@
 // Draw the README cover: the logo from docs/images/logo.svg (lettering and
 // raven), recoloured and centred. Two variants, for the light and the dark
 // GitHub theme: ink on parchment (cover) and parchment on ink (cover-dark).
-// Writes docs/images/<name>.svg and renders <name>.png (2560x1280) with
+// Writes docs/images/<name>.svg and renders <name>.png (2560x640) with
 // Chrome; CHROME overrides the browser path.
 //
 // Usage: node scripts/cover.mjs
@@ -18,7 +18,7 @@ const IMAGES = join(ROOT, 'docs', 'images');
 const CHROME =
   process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-const W = 1280, H = 640;
+const W = 1280, H = 320;
 const PAPER = '#ece3cf';
 const INK = '#1d1a17';
 
@@ -48,7 +48,7 @@ ${inner}
 function cover({ background, mark }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <rect width="${W}" height="${H}" fill="${background}"/>
-${logo(880, mark)}
+${logo(700, mark)}
 </svg>
 `;
 }
