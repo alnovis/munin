@@ -102,6 +102,8 @@ munin show <id>
 
 MCP Registry name: `mcp-name: io.github.alnovis/munin`
 
+[![Munin MCP server](https://mcprush.com/badge/alnovis-munin-mcp/card.svg)](https://mcprush.com/to/alnovis-munin-mcp?ref=badge)
+
 ## Acknowledgements
 
 Munin reimplements the ideas of
