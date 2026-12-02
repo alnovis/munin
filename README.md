@@ -115,4 +115,5 @@ MIT
 
 ---
 
+[![Build and Test](https://github.com/alnovis/munin/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/alnovis/munin/actions/workflows/build.yml)
 [![Munin MCP on mcprush](https://mcprush.com/badge/alnovis-munin-mcp/score.svg)](https://mcprush.com/to/alnovis-munin-mcp?ref=badge)

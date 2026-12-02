@@ -1,0 +1,28 @@
+# cargo-deny configuration; run with `cargo deny check`.
+# Exceptions go here with the reason next to them.
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+
+# Permissive licenses that allow distribution in an MIT-licensed binary.
+# Only licenses present in the dependency graph are listed.
+[licenses]
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

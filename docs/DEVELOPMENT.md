@@ -14,9 +14,30 @@ CI runs the same commands on every push and pull request:
 
 ```bash
 cargo fmt --all --check
-cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked
+cargo deny --locked check
 ```
+
+A pull request needs all of them green, and the CodeQL job too. `cargo deny`
+([cargo-deny](https://github.com/EmbarkStudios/cargo-deny)) covers what the
+compiler cannot see: RustSec advisories, yanked and unmaintained crates,
+licenses that do not fit MIT distribution, and crates from outside crates.io.
+A duplicate version of a crate is a warning.
+
+Coverage, with [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)
+and the `llvm-tools` component of rustup:
+
+```bash
+cargo llvm-cov --locked
+```
+
+It includes the tests that run the binary. There is no threshold; CI keeps
+the LCOV report as the `coverage` artifact of the run.
+
+A finding is fixed, not silenced. An exception is narrow -- one lint on one
+item, one advisory or one license in `deny.toml` -- and carries its reason
+next to it; a CodeQL alert is dismissed with the reason in its comment.
 
 Tests never touch `~/.munin`: tests that run the binary give it its own
 `HOME`, `MUNIN_DB` and working directory, and remove `MUNIN_*` from its
@@ -37,8 +58,15 @@ environment. A new test that runs the binary must do the same.
 
 | Workflow | Trigger | What it does |
 |----------|---------|--------------|
-| `build.yml` | push to `main`, pull request | Formatting and clippy on Linux; tests on Linux and macOS (Apple Silicon) |
+| `build.yml` | push to `main`, pull request | Formatting and clippy on Linux; tests on Linux (with coverage) and macOS (Apple Silicon); SonarQube Cloud when the repository variable `SONAR_ENABLED` is `true` |
+| `dependencies.yml` | push to `main`, pull request, weekly | cargo-deny |
+| `codeql.yml` | push to `main`, pull request, weekly | CodeQL for the Rust code and for the workflows |
+| `scorecard.yml` | push to `main`, branch protection change, weekly | OpenSSF Scorecard: how the repository itself is kept |
 | `release.yml` | tag `v*.*.*` | Checks the tag against `Cargo.toml`, `server.json` and `CHANGELOG.md`, runs the checks, builds and smoke-tests the archives, creates the GitHub release, publishes the crate to crates.io and `server.json` to the MCP Registry |
+
+Actions are pinned to commit SHAs with the version in a comment; Dependabot
+updates both monthly. SonarQube Cloud is skipped for pull requests from forks
+and from Dependabot, which have no access to its token.
 
 ## Running Locally
 
