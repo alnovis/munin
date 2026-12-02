@@ -62,7 +62,7 @@ environment. A new test that runs the binary must do the same.
 | `dependencies.yml` | push to `main`, pull request, weekly | cargo-deny |
 | `codeql.yml` | push to `main`, pull request, weekly | CodeQL for the Rust code and for the workflows |
 | `scorecard.yml` | push to `main`, branch protection change, weekly | OpenSSF Scorecard: how the repository itself is kept |
-| `release.yml` | tag `v*.*.*` | Checks the tag against `Cargo.toml`, `server.json` and `CHANGELOG.md`, runs the checks, builds and smoke-tests the archives, creates the GitHub release, publishes the crate to crates.io and `server.json` to the MCP Registry |
+| `release.yml` | tag `v*.*.*` | Checks the tag against `Cargo.toml`, `server.json` and `CHANGELOG.md`, runs the checks, builds, smoke-tests and attests the archives, creates the GitHub release, publishes the crate to crates.io and `server.json` to the MCP Registry |
 
 Actions are pinned to commit SHAs with the version in a comment; Dependabot
 updates both monthly. SonarQube Cloud is skipped for pull requests from forks

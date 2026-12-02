@@ -33,6 +33,13 @@ tar -xzf "munin-$VERSION-$TARGET.tar.gz"
 install -m 755 "munin-$VERSION-$TARGET/munin" ~/.local/bin/munin
 ```
 
+Archives of releases after 0.4.1 also have signed build provenance. With the
+GitHub CLI, check that an archive was built by this repository's workflow:
+
+```bash
+gh attestation verify "munin-$VERSION-$TARGET.tar.gz" --repo alnovis/munin
+```
+
 Any directory on `PATH` works instead of `~/.local/bin`. The macOS binary is
 not notarized: downloaded with `curl` it runs as is, while a browser download
 is quarantined by Gatekeeper and needs `xattr -d com.apple.quarantine munin`

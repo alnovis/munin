@@ -8,6 +8,11 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- Release archives come with signed build provenance, the `.intoto.jsonl`
+  file next to each; `gh attestation verify <archive> --repo alnovis/munin`
+  checks that an archive was built by this repository
+
 ### Fixed
 - `sha2` 0.11.3 replaces 0.11.2, which was yanked from crates.io
 

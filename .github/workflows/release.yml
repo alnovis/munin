@@ -69,6 +69,10 @@ jobs:
           - target: x86_64-unknown-linux-musl
             os: ubuntu-24.04
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -111,6 +115,17 @@ jobs:
           else
             shasum -a 256 "$NAME.tar.gz" > "$NAME.tar.gz.sha256"
           fi
+
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: munin-*.tar.gz
+
+      - name: Save provenance next to the archive
+        run: jq -c . "$BUNDLE" > "munin-${GITHUB_REF_NAME}-${{ matrix.target }}.tar.gz.intoto.jsonl"
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
 
       - name: Upload archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
