@@ -602,6 +602,55 @@ mod tests {
         assert_eq!(copies(dir.path()).len(), 1);
     }
 
+    // Check that a migration that leaves rows pointing nowhere is rolled back,
+    // though foreign keys are off while it runs.
+    #[test]
+    fn migration_that_breaks_foreign_keys_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        v1_database(&path);
+
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        let broken = [
+            MIGRATIONS[0],
+            MIGRATIONS[1],
+            "INSERT INTO entry_tags VALUES (99, 'orphan');",
+        ];
+        let err = migrate_with(&mut conn, Some(&path), &broken).unwrap_err();
+        assert!(matches!(err, Error::Migration { version: 3, .. }), "{err}");
+        assert!(err.to_string().contains("break foreign keys"), "{err}");
+
+        let fk: bool = conn
+            .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+            .unwrap();
+        assert!(fk, "foreign keys are back on after the failure");
+        let orphans: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM entry_tags WHERE entry_id = 99",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(orphans, 0);
+        assert_eq!(version_and_entries(&path), (1, 3));
+        assert_eq!(copies(dir.path()).len(), 1);
+    }
+
+    // Check that a copy in another schema than the database is not trusted.
+    #[test]
+    fn copy_that_does_not_check_out_stops_the_migration() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        v1_database(&path);
+        let copy = dir.path().join("copy.bak");
+
+        let err = copy_before_migration(&path, &copy, 2).unwrap_err();
+        assert!(err.to_string().contains("did not check out"), "{err}");
+        assert!(err.to_string().contains("schema 1"), "{err}");
+        assert_eq!(version_and_entries(&path), (1, 3));
+    }
+
     // Check that when the copy cannot be made, the migration does not start.
     #[test]
     fn failed_copy_stops_the_migration() {

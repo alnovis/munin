@@ -200,6 +200,67 @@ fn groups_widen_the_default_search() {
 }
 
 #[test]
+fn group_remove_and_delete() {
+    let sb = Sandbox::new();
+    sb.ok(&["group", "add", "platform", "billing", "auth"]);
+
+    let left = sb.ok(&["group", "remove", "platform", "auth"]);
+    assert_eq!(left, "platform: billing\n");
+    assert_eq!(
+        sb.ok(&["group", "list", "--project", "auth"]),
+        "no groups\n"
+    );
+    let (_, err) = sb.fail(&["group", "remove", "nope", "auth"]);
+    assert!(err.contains("nope"), "{err}");
+
+    let deleted = sb.json(&["group", "delete", "platform"]);
+    assert_eq!(deleted["deleted"], "platform");
+    sb.ok(&["group", "add", "platform", "billing"]);
+    let deleted = sb.ok(&["group", "delete", "platform"]);
+    assert_eq!(deleted, "deleted group platform\n");
+    assert_eq!(sb.ok(&["group", "list"]), "no groups\n");
+}
+
+// Check that the Stop hook reminds about a turn with edits, is silent once
+// something was recorded after the prompt, and never fails on bad input.
+#[test]
+fn stop_hook_reminds_until_something_is_recorded() {
+    let sb = Sandbox::new();
+    let transcript = sb.home.join("transcript.jsonl");
+    let edit = serde_json::json!({"type": "assistant", "message": {"role": "assistant",
+        "content": [{"type": "tool_use", "id": "x", "name": "Edit", "input": {}}]}});
+    let prompt = serde_json::json!({"type": "user", "timestamp": "2026-01-01T00:00:00.000Z",
+        "message": {"role": "user", "content": "go"}});
+    let lines = [&prompt, &edit, &edit, &edit].map(Value::to_string);
+    std::fs::write(&transcript, lines.join("\n")).unwrap();
+
+    let stop = |input: &str| {
+        let mut hook = sb
+            .command(&["hook", "stop"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        hook.stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = hook.wait_with_output().unwrap();
+        assert!(out.status.success(), "the hook never fails the session");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let input = serde_json::json!({ "transcript_path": transcript }).to_string();
+
+    let output: Value = serde_json::from_str(&stop(&input)).unwrap();
+    assert_eq!(output["decision"], "block");
+    assert_eq!(stop("not json"), "");
+
+    sb.add(&["--kind", "note", "--summary", "recorded"]);
+    assert_eq!(stop(&input), "");
+}
+
+#[test]
 fn project_from_env_and_scope_flag_conflict() {
     let sb = Sandbox::new();
     let out = sb

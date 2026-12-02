@@ -384,6 +384,18 @@ fn group_membership() {
         store.remove_members("nope", &names(&["auth"])),
         Err(Error::GroupNotFound(_))
     ));
+    for result in [
+        store.add_members("platform", &[]),
+        store.remove_members("platform", &[]),
+    ] {
+        assert!(matches!(
+            result,
+            Err(Error::Invalid {
+                field: "projects",
+                ..
+            })
+        ));
+    }
 }
 
 #[test]
