@@ -8,6 +8,9 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Fixed
+- `pin-project-lite` 0.2.19 replaces 0.2.18, which was yanked from crates.io
+
 ## [0.4.2] - 2026-12-02
 
 ### Added
