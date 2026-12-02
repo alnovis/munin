@@ -116,4 +116,8 @@ MIT
 ---
 
 [![Build and Test](https://github.com/alnovis/munin/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/alnovis/munin/actions/workflows/build.yml)
+[![CodeQL](https://github.com/alnovis/munin/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/alnovis/munin/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/alnovis/munin/badge)](https://scorecard.dev/viewer/?uri=github.com/alnovis/munin)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=alnovis_munin&metric=alert_status)](https://sonarcloud.io/project/overview?id=alnovis_munin)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=alnovis_munin&metric=coverage)](https://sonarcloud.io/project/overview?id=alnovis_munin)
 [![Munin MCP on mcprush](https://mcprush.com/badge/alnovis-munin-mcp/score.svg)](https://mcprush.com/to/alnovis-munin-mcp?ref=badge)
