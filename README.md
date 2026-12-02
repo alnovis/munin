@@ -113,4 +113,6 @@ vocabulary come from there.
 
 MIT
 
+---
+
 [![Munin MCP on mcprush](https://mcprush.com/badge/alnovis-munin-mcp/score.svg)](https://mcprush.com/to/alnovis-munin-mcp?ref=badge)
