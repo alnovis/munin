@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-02
+
 ### Added
 - Release archives come with signed build provenance, the `.intoto.jsonl`
   file next to each; `gh attestation verify <archive> --repo alnovis/munin`
