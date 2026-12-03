@@ -628,6 +628,139 @@ pub fn groups(groups: &[Group]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use munin::{KindCounts, Owner, OwnerStat, ReadCount, TagCount, Usage, WeekCount};
+
+    const FIRST: i64 = 20_000 * DAY_MS;
+
+    fn sample() -> Stat {
+        let recorded = [0, 0, 0, 0, 0, 0, 3, 12];
+        let weeks = (0..8)
+            .map(|i| WeekCount {
+                start_ms: FIRST + i as i64 * 7 * DAY_MS,
+                recorded: recorded[i],
+            })
+            .collect();
+        let owners = (0..12)
+            .map(|i| OwnerStat {
+                owner: Owner::Project(format!("p{i:02}")),
+                active: 20 - i,
+                newest_ms: FIRST + 50 * DAY_MS,
+            })
+            .collect();
+        Stat {
+            oldest_ms: Some(FIRST + 43 * DAY_MS),
+            newest_ms: Some(FIRST + 55 * DAY_MS),
+            active: 180,
+            superseded: 4,
+            retracted: 1,
+            kinds: KindCounts::default(),
+            decaying: 10,
+            fading: 2,
+            half_life_days: 30.0,
+            recorded_today: 5,
+            weeks,
+            tags_in_use: 7,
+            single_use_tags: 2,
+            untagged: 1,
+            top_tags: vec![TagCount {
+                tag: "cli".to_owned(),
+                count: 9,
+            }],
+            owners,
+            usage: Usage {
+                searched_since_ms: Some(FIRST + 50 * DAY_MS),
+                shares: vec![
+                    ClientShare {
+                        client: "claude-code".to_owned(),
+                        sessions: 17,
+                        searched: 8,
+                        aborted: 1,
+                    },
+                    ClientShare {
+                        client: "zed".to_owned(),
+                        sessions: 6,
+                        searched: 2,
+                        aborted: 0,
+                    },
+                ],
+                conversations: vec![ClientConversations {
+                    client: "codex".to_owned(),
+                    searched: 1,
+                }],
+                searches: 40,
+                empty_searches: 6,
+                read_entries: 18,
+                most_read: vec![
+                    ReadCount {
+                        id: 387,
+                        summary: "word ".repeat(30),
+                        reads: 12,
+                    },
+                    ReadCount {
+                        id: 4,
+                        summary: "short".to_owned(),
+                        reads: 2,
+                    },
+                ],
+            },
+        }
+    }
+
+    #[test]
+    fn stat_lays_out_every_section() {
+        let out = stat(&sample(), "all projects and groups", 2048);
+        let day = |n: i64| date(FIRST + n * DAY_MS);
+        for line in [
+            format!("span      {} .. {}, 13 days\n", day(43), day(55)),
+            "recorded  5 today, 12 in the last 7 days\n".to_owned(),
+            "fading    2 of 10 bugfix and note entries older than one half-life (30 days)\n"
+                .to_owned(),
+            "tags      7 in use, 2 used once, 1 active entry untagged\n".to_owned(),
+            "recorded per 7 days (UTC), the last ending today, from the first entry\n".to_owned(),
+            format!("  {} .. {}     3  ##########\n", day(42), day(48)),
+            "  owner          active  newest\n".to_owned(),
+            format!("  project p09        11  {}\n", day(50)),
+            "  2 more owners      19\n".to_owned(),
+            format!("  searched   since {}, per client\n", day(50)),
+            "    Claude Code (per run)                 8 of 17 sessions (47%), \
+             1 with no end recorded, idle 30+ min\n"
+                .to_owned(),
+            "    zed (per server process, unverified)  2 of 6 sessions (33%)\n".to_owned(),
+            "    Codex (per conversation)              1 conversation with a search\n".to_owned(),
+            "  searches   last 8 weeks: 40, 6 found nothing (15%)\n".to_owned(),
+            "  read       last 8 weeks: 18 of 180 active entries with get (10%)\n".to_owned(),
+            "    m#4     2x  short\n".to_owned(),
+        ] {
+            assert!(out.contains(&line), "missing {line:?} in\n{out}");
+        }
+        assert!(
+            !out.contains(&day(0)),
+            "weeks before the first entry\n{out}"
+        );
+        assert!(!out.contains("project p10"), "{out}");
+        let long = out.lines().find(|l| l.contains("m#387")).unwrap();
+        assert_eq!(long.chars().count(), LINE_WIDTH);
+        assert!(long.starts_with("    m#387  12x  word word") && long.ends_with("..."));
+    }
+
+    #[test]
+    fn stat_without_a_log_or_a_tail() {
+        let mut sample = sample();
+        sample.oldest_ms = Some(FIRST - DAY_MS);
+        sample.owners.truncate(11);
+        sample.usage = Usage::default();
+        let out = stat(&sample, "all projects and groups", 2048);
+        assert!(out.contains(&format!("  {} .. ", date(FIRST))), "{out}");
+        assert!(!out.contains("from the first entry"), "{out}");
+        assert!(
+            out.contains("project p10") && !out.contains("more owner"),
+            "{out}"
+        );
+        assert!(
+            out.ends_with("\nusage log (last 8 weeks): nothing logged yet\n"),
+            "{out}"
+        );
+    }
 
     #[test]
     fn count_agrees_with_the_number() {
