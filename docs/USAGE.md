@@ -286,7 +286,8 @@ munin search PROJ-123 --deep --inactive --scope all     # the whole history
 
 With the `munin hook prompt` hook (see
 [CONNECTING.md](CONNECTING.md#claude-code)), a prompt that mentions a task number
-brings the entries for that number into the agent's context by itself.
+brings the entries tagged with that number into the agent's context by
+itself, durable kinds first.
 
 ### Task number formats
 

@@ -15,7 +15,12 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ### Changed
 - `munin hook prompt` prints the tags of each entry and, when a task number
-  has more than five entries, a line saying so and how to list them
+  has more than five entries, a line saying how many more and how to list
+  them
+- `munin hook prompt` takes the entries tagged with the task number instead
+  of searching for it as text: active entries only, decisions, architecture
+  and howtos first, so superseded entries, other tasks that mention the
+  number and a long series of notes no longer take the five places
 
 ## [0.4.3] - 2026-12-03
 

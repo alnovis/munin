@@ -132,7 +132,7 @@ file; nothing leaves the machine.
   the time, and the conversation id the client sent in the `_meta` of the
   request under a known key (`ai.opencode/sessionID` from OpenCode,
   `threadId` from Codex), null otherwise. The task lookup of the prompt
-  hook is a `cli` search that logs the entries it prints.
+  hook is a `cli` list.
 - `read_hits`: for `search`, every returned entry with its rank (1 first);
   for `get`, the one entry read. `list` and `brief` record no hits: being
   shown in an overview is not a sign that an entry was used.

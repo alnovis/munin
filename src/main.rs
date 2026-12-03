@@ -13,7 +13,7 @@ use munin::tasks::{TaskId, TaskPatterns, TaskScope};
 use munin::time::now_ms;
 use munin::trace::Trace;
 use munin::{
-    Card, Kind, ListQuery, LoggedRead, NewEntry, ReadKind, ReadSource, Scope, ScopeKind,
+    Kind, ListQuery, LoggedRead, NewEntry, Overview, ReadKind, ReadSource, Scope, ScopeKind,
     SearchQuery, Store, config, hook, mcp, project, protocol,
 };
 
@@ -574,43 +574,39 @@ fn open_at(path: &Path) -> CliResult<Store> {
     Ok(Store::open_with(path, options)?)
 }
 
-// Entries for one task number, history included. Tracker keys (proj-123) are
-// unique across projects, so all of memory is searched; GitHub numbers (gh-6)
-// repeat in every repository, so only the project of the working directory.
-fn task_entries(store: &mut Store, id: &TaskId, cwd: &str) -> Vec<Card> {
+// Active entries tagged with one task number, durable kinds first. Tracker
+// keys (proj-123) are unique across projects, so all of memory is listed;
+// GitHub numbers (gh-6) repeat in every repository, so only the project of
+// the working directory.
+fn task_entries(store: &mut Store, id: &TaskId, cwd: &str) -> Overview {
     let (project, scope) = match id.scope {
         TaskScope::All => (None, Some(Scope::All)),
         TaskScope::Project => {
             let from_env = env::var(config::ENV_PROJECT).ok();
             match project::resolve(None, from_env.as_deref(), Path::new(cwd)) {
                 Ok(project) => (Some(project), None),
-                Err(_) => return Vec::new(),
+                Err(_) => return Overview::default(),
             }
         }
     };
-    let query = SearchQuery {
-        text: id.tag.clone(),
+    let query = ListQuery {
         project,
         scope,
-        include_inactive: true,
-        deep_history: true,
-        limit: Some(hook::TASK_ENTRIES + 1),
+        kind: None,
+        tags: vec![id.tag.clone()],
+        include_inactive: false,
+        limit: Some(hook::TASK_ENTRIES),
     };
-    let cards = store.search(&query, now_ms()).unwrap_or_default();
-    let hits: Vec<i64> = cards
-        .iter()
-        .take(hook::TASK_ENTRIES)
-        .map(|c| c.id)
-        .collect();
+    let overview = store.overview(&query, now_ms()).unwrap_or_default();
     log_read(
         store,
-        ReadKind::Search,
-        Some(&query.text),
+        ReadKind::List,
+        None,
         query.project.as_deref(),
-        hits.len(),
-        &hits,
+        overview.returned,
+        &[],
     );
-    cards
+    overview
 }
 
 // Records a read in the usage log. A read that cannot be logged still

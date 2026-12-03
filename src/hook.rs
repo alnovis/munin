@@ -3,58 +3,60 @@ use std::fs;
 
 use serde_json::Value;
 
-use crate::store::Card;
-use crate::tasks::{TaskId, TaskPatterns};
+use crate::store::Overview;
+use crate::tasks::{TaskId, TaskPatterns, TaskScope};
 use crate::time::parse_utc_ms;
 
-/// Entries printed per task number. `find` is asked for one more, so the
-/// output can say that the list is cut.
+/// Entries printed per task number.
 pub const TASK_ENTRIES: usize = 5;
 
 /// Decides the UserPromptSubmit hook: for every task number `patterns` find
-/// in the prompt, `find(id, cwd)` returns its entries; the found ones are
-/// printed as context for the agent. Returns `None` when there is nothing to
-/// add.
+/// in the prompt, `find(id, cwd)` returns the active entries tagged with it,
+/// durable kinds first, at most `TASK_ENTRIES`; they are printed as context
+/// for the agent. Returns `None` when there is nothing to add.
 pub fn prompt(
     input: &str,
     patterns: &TaskPatterns,
-    mut find: impl FnMut(&TaskId, &str) -> Vec<Card>,
+    mut find: impl FnMut(&TaskId, &str) -> Overview,
 ) -> Option<String> {
     let input: Value = serde_json::from_str(input).ok()?;
     let cwd = input["cwd"].as_str().unwrap_or_default();
-    let found: Vec<(TaskId, Vec<Card>)> = patterns
+    let found: Vec<(TaskId, Overview)> = patterns
         .find(input["prompt"].as_str()?)
         .into_iter()
         .map(|id| {
-            let cards = find(&id, cwd);
-            (id, cards)
+            let overview = find(&id, cwd);
+            (id, overview)
         })
-        .filter(|(_, cards)| !cards.is_empty())
+        .filter(|(_, overview)| !overview.entries.is_empty())
         .collect();
     if found.is_empty() {
         return None;
     }
     let mut out = String::from("Munin has entries for task numbers in this prompt:\n");
-    for (id, cards) in &found {
+    for (id, overview) in &found {
         let _ = writeln!(out, "{}:", id.tag);
-        for c in cards.iter().take(TASK_ENTRIES) {
-            let _ = write!(
-                out,
-                "  m#{} {} ({}), {}d",
-                c.id, c.kind, c.owner, c.age_days
-            );
-            if c.status != crate::Status::Active {
-                let _ = write!(out, " [{}]", c.status);
-            }
-            let _ = writeln!(out, ": {}", c.summary);
-            if !c.tags.is_empty() {
-                let _ = writeln!(out, "    tags: {}", c.tags.join(", "));
-            }
-        }
-        if cards.len() > TASK_ENTRIES {
+        for e in &overview.entries {
             let _ = writeln!(
                 out,
-                "  more entries exist: search_memory with {} and a higher limit lists them",
+                "  m#{} {} ({}), {}d: {}",
+                e.id, e.kind, e.owner, e.age_days, e.summary
+            );
+            if !e.tags.is_empty() {
+                let _ = writeln!(out, "    tags: {}", e.tags.join(", "));
+            }
+        }
+        let shown = i64::try_from(overview.entries.len()).unwrap_or(i64::MAX);
+        if overview.total > shown {
+            let scope = if id.scope == TaskScope::All {
+                " and scope all"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                out,
+                "  {} more: list_memory with tags [{}]{scope} lists them",
+                overview.total - shown,
                 id.tag
             );
         }
@@ -349,17 +351,24 @@ mod tests {
         assert!(STOP_REASON.is_ascii() && PRE_COMPACT.is_ascii());
     }
 
-    fn card(id: i64, summary: &str, status: crate::Status) -> Card {
-        Card {
+    fn listed(id: i64, summary: &str) -> crate::Listed {
+        crate::Listed {
             id,
             owner: crate::Owner::Project("scry".to_owned()),
             kind: crate::Kind::Bugfix,
             summary: summary.to_owned(),
             tags: Vec::new(),
             age_days: 3,
-            score: 1.0,
-            status,
+            status: crate::Status::Active,
             superseded_by: None,
+        }
+    }
+
+    fn overview(entries: Vec<crate::Listed>, total: i64) -> Overview {
+        Overview {
+            total,
+            returned: entries.len(),
+            entries,
         }
     }
 
@@ -370,23 +379,27 @@ mod tests {
         let out = super::prompt(&input, &TaskPatterns::builtin(), |id, cwd| {
             assert_eq!(cwd, "/w/scry");
             match id.tag.as_str() {
-                "abc-1" => vec![
-                    card(7, "[ABC-1] cache miss", crate::Status::Active),
-                    card(5, "[ABC-1] first guess", crate::Status::Retracted),
-                ],
-                _ => Vec::new(),
+                "abc-1" => overview(
+                    vec![
+                        listed(7, "[ABC-1] cache miss"),
+                        listed(5, "[ABC-1] first guess"),
+                    ],
+                    2,
+                ),
+                _ => Overview::default(),
             }
         })
         .unwrap();
         assert!(out.contains("abc-1:\n"), "{out}");
         assert!(
-            out.contains("m#7 bugfix (project scry), 3d: [ABC-1] cache miss"),
+            out.contains("m#7 bugfix (project scry), 3d: [ABC-1] cache miss\n"),
             "{out}"
         );
         assert!(
-            out.contains("m#5 bugfix (project scry), 3d [retracted]: [ABC-1] first guess"),
+            out.contains("m#5 bugfix (project scry), 3d: [ABC-1] first guess\n"),
             "{out}"
         );
+        assert!(!out.contains("more:"), "nothing is cut: {out}");
         assert!(
             !out.contains("abc-2"),
             "tasks without entries are left out: {out}"
@@ -395,31 +408,33 @@ mod tests {
 
     #[test]
     fn prompt_shows_tags_and_says_when_cut() {
-        let input = serde_json::json!({"prompt": "ABC-1"}).to_string();
-        let out = super::prompt(&input, &TaskPatterns::builtin(), |_, _| {
-            let mut cards: Vec<Card> = (1..=6)
-                .map(|i| card(i, &format!("[ABC-1] step {i}"), crate::Status::Active))
+        let input = serde_json::json!({"prompt": "ABC-1 and gh-6"}).to_string();
+        let out = super::prompt(&input, &TaskPatterns::builtin(), |id, _| {
+            let mut entries: Vec<crate::Listed> = (1..=5)
+                .map(|i| listed(i, &format!("[{}] step {i}", id.tag)))
                 .collect();
-            cards[0].tags = vec!["abc-1".to_owned(), "progress".to_owned()];
-            cards
+            entries[0].tags = vec![id.tag.clone(), "export".to_owned()];
+            overview(entries, 9)
         })
         .unwrap();
         assert!(
-            out.contains("[ABC-1] step 1\n    tags: abc-1, progress\n"),
+            out.contains("[abc-1] step 1\n    tags: abc-1, export\n"),
             "{out}"
         );
-        assert!(out.contains("[ABC-1] step 5"), "{out}");
-        assert!(!out.contains("[ABC-1] step 6"), "{out}");
         assert!(
-            out.contains("  more entries exist: search_memory with abc-1"),
-            "{out}"
+            out.contains("  4 more: list_memory with tags [abc-1] and scope all lists them\n"),
+            "tracker keys are listed in all projects: {out}"
+        );
+        assert!(
+            out.contains("  4 more: list_memory with tags [gh-6] lists them\n"),
+            "GitHub numbers only in the current project: {out}"
         );
     }
 
     #[test]
     fn prompt_is_silent_without_findings() {
         let p = TaskPatterns::builtin();
-        let none = |_: &TaskId, _: &str| Vec::new();
+        let none = |_: &TaskId, _: &str| Overview::default();
         let with_task = serde_json::json!({"prompt": "ABC-1"}).to_string();
         let without = serde_json::json!({"prompt": "just a question"}).to_string();
         assert_eq!(super::prompt(&with_task, &p, none), None);

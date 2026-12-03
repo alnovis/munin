@@ -484,7 +484,7 @@ fn cli_reads_are_logged() {
             "cli get - 1 - 1",
             "cli list - 1 - 0",
             "cli brief - 0 - 0",
-            "cli search gh-7 1 - 1",
+            "cli list - 1 - 0",
         ]
     );
 }

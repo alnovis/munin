@@ -149,7 +149,7 @@ pub struct ListQuery {
 }
 
 /// Entries in scope, durable kinds first, and how many matched in all.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Overview {
     pub total: i64,
     pub returned: usize,
