@@ -27,7 +27,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::error::{Error, Result};
 use crate::model::{
-    Entry, Event, EventKind, Group, Kind, NewEntry, Owner, Status, normalize_name,
+    Draft, Entry, Event, EventKind, Group, Kind, NewEntry, Owner, Status, normalize_name,
     normalize_reason, normalize_summary, normalize_tags,
 };
 use crate::time::{format_utc_compact, now_ms};
@@ -121,6 +121,46 @@ impl Store {
             [since_ms],
             |row| row.get(0),
         )?)
+    }
+
+    /// Turns a draft into a new entry: with `supersedes`, fields the draft
+    /// leaves out come from the replaced entry; without it, `kind` and
+    /// `summary` must be given.
+    pub fn complete(&self, draft: Draft) -> Result<NewEntry> {
+        let old = draft.supersedes.map(|id| self.get(id)).transpose()?;
+        let required = |field: &'static str| {
+            Error::invalid(
+                field,
+                "required unless supersedes names the entry it replaces",
+            )
+        };
+        let kind = match (draft.kind, &old) {
+            (Some(kind), _) => kind,
+            (None, Some(old)) => old.kind,
+            (None, None) => return Err(required("kind")),
+        };
+        let summary = match (draft.summary, &old) {
+            (Some(summary), _) => summary,
+            (None, Some(old)) => old.summary.clone(),
+            (None, None) => return Err(required("summary")),
+        };
+        let body = draft
+            .body
+            .or_else(|| old.as_ref().map(|old| old.body.clone()))
+            .unwrap_or_default();
+        let tags = draft
+            .tags
+            .or_else(|| old.map(|old| old.tags))
+            .unwrap_or_default();
+        Ok(NewEntry {
+            project: draft.project,
+            group: draft.group,
+            kind,
+            summary,
+            body,
+            tags,
+            supersedes: draft.supersedes,
+        })
     }
 
     /// Validates and records a new entry, and marks the entry it supersedes,

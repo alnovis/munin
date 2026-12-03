@@ -8,6 +8,23 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- `get_entry` takes `ids` (1 to 15) to read several entries in one call,
+  and `munin show` takes several ids
+- A replacement takes what it leaves out from the replaced entry:
+  `append_memory` with `supersedes` (and `munin add --supersedes`) needs
+  only the fields that change, so `kind` and `summary` are required only
+  without `supersedes`
+- `MUNIN_TRACE` records the answer to `server/discover`: the protocol
+  versions offered and the length of the instructions, not their text
+
+### Changed
+- `append_memory` and `retract_memory`, and `munin add` and `munin retract`
+  with `--json`, answer without `body`, `superseded_by` and `events`: the
+  caller already has the body, and the echo cost context on every write.
+  `get_entry` and `munin show` still return the full entry. This removes
+  fields from a result, so it is a breaking change
+
 ## [0.5.0] - 2026-12-03
 
 ### Added

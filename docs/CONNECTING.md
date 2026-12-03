@@ -403,8 +403,10 @@ claude mcp add --scope local munin --env MUNIN_TRACE=/tmp/munin-trace.jsonl -- m
 
 `munin serve` then appends one JSON line per message to and from the client:
 method, id, protocol version, client name, tool name, the names of `_meta`
-and `initialize` keys, and errors. Tool arguments and the values of `_meta`
-are never written; the `sessionId` and `threadId` Codex sends appear as
+and `initialize` keys, errors, and for `server/discover` the protocol
+versions Munin offered and the length of the instructions it sent. Tool
+arguments, the values of `_meta` and the instructions themselves are never
+written; the `sessionId` and `threadId` Codex sends appear as
 short hashes salted per file, so conversations can be told apart within one
 file. The first line of each process lists its working directory, the names
 of its environment variables, and the processes above it with their command

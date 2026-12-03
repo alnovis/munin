@@ -86,7 +86,8 @@ English words in the summary and tags matter more than the body's wording.
 ## Search
 
 `munin search` / `search_memory` returns compact cards: id, kind, owner, age,
-summary and tags. Read the full entry with `munin show <id>` / `get_entry`.
+summary and tags. Read the full entry with `munin show <id>` / `get_entry`;
+several at once with `munin show <id> <id>...` / `get_entry` with `ids`.
 
 - Words are OR-ed and matched case-insensitively against summary, body and
   tags. A phrase in double quotes matches in order.
@@ -129,7 +130,9 @@ Knowledge changes, but Munin never edits an entry:
 
 - When an entry is **outdated**, write the replacement with
   `--supersedes <id>` (`supersedes` in `append_memory`). The old entry becomes
-  `superseded` and points to the new one; the new one points back.
+  `superseded` and points to the new one; the new one points back. Kind,
+  summary, body and tags left out are taken from the old entry, so
+  `munin add --supersedes 12 --kind fact` changes only the kind.
 - When an entry is **wrong**, retract it with a reason: `munin retract <id>
   --reason "..."` (`retract_memory`).
 
@@ -246,6 +249,7 @@ git log -1 --format=%B | munin add --kind note --summary "Release notes" --body-
 munin search wal mode
 munin search '"busy timeout"' --scope all --limit 10
 munin show 12
+munin show 12 15 18                         # several at once
 
 # Change what is known
 munin add --kind decision --summary "Use WAL with 5 s busy timeout" --supersedes 12

@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 // Every run gets its own HOME, database and working directory, and no
 // MUNIN_* variables from the caller, so a test can never touch the real
@@ -306,8 +306,69 @@ fn body_from_stdin() {
         .unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
-    let entry: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let added: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(added.get("body").is_none(), "add reports without the body");
+    let id = added["id"].to_string();
+    let entry: Value = serde_json::from_str(&sb.ok(&["--json", "show", &id])).unwrap();
     assert_eq!(entry["body"], "line one\nline two");
+}
+
+// Check that --supersedes takes the fields left out from the replaced entry,
+// that a field given replaces its own, and that without --supersedes kind and
+// summary are still required.
+#[test]
+fn add_with_supersedes_keeps_fields_left_out() {
+    let sb = Sandbox::new();
+    let old = sb.add(&[
+        "--kind",
+        "architecture",
+        "--summary",
+        "bench reads 400 MB/s",
+        "--body",
+        "measured on the bench host",
+        "--tag",
+        "bench",
+    ]);
+    let new: Value = serde_json::from_str(&sb.ok(&[
+        "--json",
+        "add",
+        "--supersedes",
+        &old.to_string(),
+        "--kind",
+        "fact",
+    ]))
+    .unwrap();
+    assert_eq!(new["kind"], "fact");
+    assert_eq!(new["summary"], "bench reads 400 MB/s");
+    assert_eq!(new["tags"], json!(["bench"]));
+    assert_eq!(new["supersedes"], old);
+    let id = new["id"].to_string();
+    let entry: Value = serde_json::from_str(&sb.ok(&["--json", "show", &id])).unwrap();
+    assert_eq!(entry["body"], "measured on the bench host");
+
+    let (code, err) = sb.fail(&["add", "--kind", "note"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("summary"), "{err}");
+}
+
+// Check that show takes several ids and returns them in the order given.
+#[test]
+fn show_several_entries() {
+    let sb = Sandbox::new();
+    let a = sb.add(&["--kind", "note", "--summary", "first"]);
+    let b = sb.add(&["--kind", "note", "--summary", "second"]);
+    let both: Value =
+        serde_json::from_str(&sb.ok(&["--json", "show", &b.to_string(), &format!("m#{a}")]))
+            .unwrap();
+    let ids: Vec<i64> = both
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![b, a]);
+    let text = sb.ok(&["show", &a.to_string(), &b.to_string()]);
+    assert!(text.contains("first") && text.contains("second"), "{text}");
 }
 
 #[test]

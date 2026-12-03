@@ -16,7 +16,7 @@ working directory.
 munin brief                       # what memory holds for this project
 munin list                        # every entry, newest first; narrow with --kind decision or --tag proj-123
 munin search <words> --json       # words are OR-ed; "quoted phrase" matches in order
-munin show <id> --json            # one entry in full, with its history
+munin show <id>... --json         # entries in full (up to 15), with their history
 ```
 
 Search with key words, symbols or file paths. Read an entry in full only
@@ -71,6 +71,7 @@ EOF
 
 ```bash
 munin add --kind decision --summary "<new>" --supersedes <old-id>
+munin add --supersedes <old-id> --kind fact   # fields left out are taken from the old entry
 munin retract <id> --reason "<why it is wrong>"
 ```
 

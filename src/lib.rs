@@ -12,7 +12,7 @@ pub mod time;
 pub mod trace;
 
 pub use error::{Error, Result};
-pub use model::{Entry, Event, EventKind, Group, Kind, NewEntry, Owner, Status};
+pub use model::{Draft, Entry, Event, EventKind, Group, Kind, NewEntry, Owner, Recorded, Status};
 pub use store::{
     Brief, BriefEntry, Card, ClientConversations, ClientShare, Duplicate, EmptySearch, KindCounts,
     ListQuery, Listed, LoggedRead, Options, Overview, OwnerStat, ReadCount, ReadKind, ReadSource,

@@ -17,12 +17,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
+use crate::model::entry_ids;
 use crate::process::ProcessInfo;
 use crate::time::now_ms;
 use crate::trace::{Trace, TraceRead, TraceWrite};
 use crate::{
-    Kind, ListQuery, LoggedRead, NewEntry, ReadKind, ReadSource, Scope, ScopeKind, SearchQuery,
-    SessionStart, Store, process, project, protocol,
+    Draft, Kind, ListQuery, LoggedRead, ReadKind, ReadSource, Recorded, Scope, ScopeKind,
+    SearchQuery, SessionStart, Store, process, project, protocol,
 };
 
 type ToolResult = Result<String, String>;
@@ -129,22 +130,26 @@ pub struct ListParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct EntryParams {
     /// Entry id from a search card.
-    pub id: i64,
+    pub id: Option<i64>,
+    /// Several entry ids, at most 15, instead of id; returns the entries in
+    /// this order.
+    pub ids: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct AppendParams {
-    /// decision, architecture, howto and fact never fade; bugfix and note fade over about a month.
-    pub kind: KindParam,
-    /// One line, at most 200 characters.
-    pub summary: String,
+    /// decision, architecture, howto and fact never fade; bugfix and note
+    /// fade over about a month. Required unless supersedes is given.
+    pub kind: Option<KindParam>,
+    /// One line, at most 200 characters. Required unless supersedes is given.
+    pub summary: Option<String>,
     /// Context, what was tried, why this choice.
-    #[serde(default)]
-    pub body: String,
+    pub body: Option<String>,
     /// At most 6; reuse tags from get_active_tags.
-    #[serde(default)]
-    pub tags: Vec<String>,
-    /// Id of the active entry this one replaces.
+    pub tags: Option<Vec<String>>,
+    /// Id of the active entry this one replaces. kind, summary, body and tags
+    /// left out are taken from it, so changing one field needs only that
+    /// field.
     pub supersedes: Option<i64>,
     /// Override the current project.
     pub project: Option<String>,
@@ -267,7 +272,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Read one entry in full, with its supersede chain and events.",
+        description = "Read one entry in full, with its supersede chain and events; ids reads several at once.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -280,22 +285,29 @@ impl Server {
         Parameters(p): Parameters<EntryParams>,
         meta: RequestMetaObject,
     ) -> ToolResult {
+        let ids = entry_ids(p.id, p.ids).map_err(message)?;
         let mut store = self.store()?;
-        let entry = store.get(p.id).map_err(message)?;
+        let entries = ids
+            .iter()
+            .map(|&id| store.get(id))
+            .collect::<crate::Result<Vec<_>>>()
+            .map_err(message)?;
         let project = self.project(None).ok();
-        let hits = [p.id];
         let read = LoggedRead {
             project: project.as_deref(),
-            results: 1,
-            hits: &hits,
+            results: entries.len(),
+            hits: &ids,
             ..self.read(&meta, ReadKind::Get)
         };
         let _ = store.record_read(&read, now_ms());
-        to_json(&entry)
+        match p.id {
+            Some(_) => to_json(&entries[0]),
+            None => to_json(&entries),
+        }
     }
 
     #[tool(
-        description = "Record a decision, architecture fact, bug fix, note or how-to after finishing work. Use supersedes to replace an outdated entry.",
+        description = "Record a decision, architecture, fact, bug fix, note or how-to after finishing work. Use supersedes to replace an outdated entry; fields left out are taken from it. Returns the entry without its body.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -304,22 +316,23 @@ impl Server {
         )
     )]
     async fn append_memory(&self, Parameters(p): Parameters<AppendParams>) -> ToolResult {
-        let new = NewEntry {
+        let draft = Draft {
             project: self.project(p.project.as_deref())?,
             group: p.group,
-            kind: p.kind.into(),
+            kind: p.kind.map(Into::into),
             summary: p.summary,
             body: p.body,
             tags: p.tags,
             supersedes: p.supersedes,
         };
         let mut store = self.store()?;
+        let new = store.complete(draft).map_err(message)?;
         let id = store.append(&new, now_ms()).map_err(message)?;
-        to_json(&store.get(id).map_err(message)?)
+        to_json(&Recorded::from(store.get(id).map_err(message)?))
     }
 
     #[tool(
-        description = "Mark an entry as wrong, with the reason. The entry stays readable.",
+        description = "Mark an entry as wrong, with the reason. The entry stays readable. Returns the entry without its body.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -330,7 +343,7 @@ impl Server {
     async fn retract_memory(&self, Parameters(p): Parameters<RetractParams>) -> ToolResult {
         let mut store = self.store()?;
         store.retract(p.id, &p.reason, now_ms()).map_err(message)?;
-        to_json(&store.get(p.id).map_err(message)?)
+        to_json(&Recorded::from(store.get(p.id).map_err(message)?))
     }
 
     #[tool(

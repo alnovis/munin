@@ -475,6 +475,69 @@ fn record_search_supersede_retract() {
     s.finish();
 }
 
+// Check that append_memory and retract_memory answer without the body, that
+// a replacement takes the fields it leaves out from the replaced entry, and
+// that get_entry reads several entries with ids, in the order given.
+#[test]
+fn replace_with_one_field_and_read_several() {
+    let mut s = Session::start();
+    let first = s.ok(
+        "append_memory",
+        json!({
+            "kind": "architecture",
+            "summary": "Bench reads 400 MB/s",
+            "body": "measured on the bench host",
+            "tags": ["bench"]
+        }),
+    );
+    assert!(first.get("body").is_none(), "{first}");
+    assert!(first.get("events").is_none(), "{first}");
+    assert_eq!(first["summary"], "Bench reads 400 MB/s");
+    let first_id = first["id"].as_i64().unwrap();
+
+    let second = s.ok(
+        "append_memory",
+        json!({ "supersedes": first_id, "kind": "fact" }),
+    );
+    assert_eq!(second["kind"], "fact");
+    assert_eq!(second["summary"], "Bench reads 400 MB/s");
+    assert_eq!(second["tags"], json!(["bench"]));
+    let second_id = second["id"].as_i64().unwrap();
+
+    let third = s.ok(
+        "append_memory",
+        json!({ "supersedes": second_id, "tags": [] }),
+    );
+    assert_eq!(third["tags"], json!([]), "an empty list drops the tags");
+    let third_id = third["id"].as_i64().unwrap();
+
+    let both = s.ok("get_entry", json!({ "ids": [third_id, first_id] }));
+    assert_eq!(both[0]["id"], third_id);
+    assert_eq!(both[0]["body"], "measured on the bench host");
+    assert_eq!(both[1]["status"], "superseded");
+
+    let retracted = s.ok(
+        "retract_memory",
+        json!({ "id": third_id, "reason": "bench host replaced" }),
+    );
+    assert_eq!(retracted["status"], "retracted");
+    assert!(retracted.get("body").is_none(), "{retracted}");
+
+    let err = s.err("append_memory", json!({ "summary": "no kind" }));
+    assert!(err.contains("kind") && err.contains("supersedes"), "{err}");
+    let err = s.err("get_entry", json!({ "id": 1, "ids": [1] }));
+    assert!(err.contains("not both"), "{err}");
+    let err = s.err(
+        "get_entry",
+        json!({ "ids": (1..=16).collect::<Vec<i64>>() }),
+    );
+    assert!(err.contains("expected 1 to 15"), "{err}");
+    let err = s.err("get_entry", json!({}));
+    assert!(err.contains("invalid id"), "{err}");
+
+    s.finish();
+}
+
 // Check that an older decision is listed before a newer note, and that the
 // total shows what a limit left out.
 #[test]

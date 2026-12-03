@@ -10,7 +10,8 @@ or a routine job done in steps (release, deploy, pushing an image, a
 migration):
 - Call search_memory with key words, symbols or file paths. For a routine
   job, look for a howto instead of working the steps out again.
-- Read the full entry with get_entry only when a card's summary looks relevant.
+- Read the full entry with get_entry only when a card's summary looks relevant;
+  ids reads several at once.
 - Searches cover the current project and, when it belongs to a group, the
   whole group; list_groups shows which group that is. If nothing comes
   back, retry with deep_history: true.
@@ -59,10 +60,11 @@ are listed at session start):
     Implementation: what changed and where (files, functions, commits)
 
 WHEN an entry turns out outdated, append the replacement with
-supersedes: <old id>. A fact or a measurement is outdated once it is
-checked again: record the result with supersedes on the old entry, even
-when it matches. When an entry is simply wrong, call retract_memory with
-the reason. Entries are never edited or deleted.
+supersedes: <old id>; kind, summary, body and tags left out are taken from
+the old entry, so pass only what changed. A fact or a measurement is
+outdated once it is checked again: record the result with supersedes on the
+old entry, even when it matches. When an entry is simply wrong, call
+retract_memory with the reason. Entries are never edited or deleted.
 
 Refer to an entry in text as m#387, as Munin prints it: a bare #387 reads as
 a GitHub issue.

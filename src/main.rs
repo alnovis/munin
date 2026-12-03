@@ -9,11 +9,12 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
+use munin::model::entry_ids;
 use munin::tasks::{TaskId, TaskPatterns, TaskScope};
 use munin::time::now_ms;
 use munin::trace::Trace;
 use munin::{
-    Kind, ListQuery, LoggedRead, NewEntry, Overview, ReadKind, ReadSource, Scope, ScopeKind,
+    Draft, Kind, ListQuery, LoggedRead, Overview, ReadKind, ReadSource, Recorded, Scope, ScopeKind,
     SearchQuery, Store, config, hook, mcp, project, protocol,
 };
 
@@ -55,20 +56,20 @@ enum Command {
         #[arg(long)]
         limit: Option<usize>,
     },
-    /// Show one entry with its chain and events
+    /// Show entries with their chain and events
     Show {
-        /// 387, #387 or m#387
-        #[arg(value_parser = entry_id)]
-        id: i64,
+        /// 387, #387 or m#387; up to 15
+        #[arg(value_parser = entry_id, required = true)]
+        ids: Vec<i64>,
     },
     /// Record a new entry
     Add {
-        /// decision, architecture, bugfix, note, howto or fact
+        /// decision, architecture, bugfix, note, howto or fact [default with --supersedes: the replaced entry's]
         #[arg(long)]
-        kind: Kind,
-        /// One line, at most 200 characters
+        kind: Option<Kind>,
+        /// One line, at most 200 characters [default with --supersedes: the replaced entry's]
         #[arg(long)]
-        summary: String,
+        summary: Option<String>,
         #[arg(long, conflicts_with = "body_file")]
         body: Option<String>,
         /// Read the body from a file; `-` reads standard input
@@ -365,18 +366,27 @@ fn run(cli: Cli) -> CliResult<()> {
             );
             emit(json, &cards[..], render::cards)
         }
-        Command::Show { id } => {
-            let entry = store.get(id)?;
+        Command::Show { ids } => {
+            let ids = entry_ids(None, Some(ids))?;
+            let entries = ids
+                .iter()
+                .map(|&id| store.get(id))
+                .collect::<munin::Result<Vec<_>>>()?;
             let project = current_project(None).ok();
             log_read(
                 &mut store,
                 ReadKind::Get,
                 None,
                 project.as_deref(),
-                1,
-                &[id],
+                entries.len(),
+                &ids,
             );
-            emit(json, &entry, render::entry)
+            match &entries[..] {
+                [entry] => emit(json, entry, render::entry),
+                _ => emit(json, &entries[..], |all| {
+                    all.iter().map(render::entry).collect::<Vec<_>>().join("\n")
+                }),
+            }
         }
         Command::Add {
             kind,
@@ -389,27 +399,31 @@ fn run(cli: Cli) -> CliResult<()> {
             group,
         } => {
             let body = match (body, body_file) {
-                (Some(body), _) => body,
-                (None, Some(path)) => read_body(&path)?,
-                (None, None) => String::new(),
+                (Some(body), _) => Some(body),
+                (None, Some(path)) => Some(read_body(&path)?),
+                (None, None) => None,
             };
-            let id = store.append(
-                &NewEntry {
-                    project: current_project(project.as_deref())?,
-                    group,
-                    kind,
-                    summary,
-                    body,
-                    tags,
-                    supersedes,
-                },
-                now_ms(),
-            )?;
-            emit(json, &store.get(id)?, |e| format!("added m#{}\n", e.id))
+            let new = store.complete(Draft {
+                project: current_project(project.as_deref())?,
+                group,
+                kind,
+                summary,
+                body,
+                // An empty list means no --tag was given; with --supersedes the
+                // replaced entry's tags are kept.
+                tags: (!tags.is_empty()).then_some(tags),
+                supersedes,
+            })?;
+            let id = store.append(&new, now_ms())?;
+            emit(json, &Recorded::from(store.get(id)?), |e| {
+                format!("added m#{}\n", e.id)
+            })
         }
         Command::Retract { id, reason } => {
             store.retract(id, &reason, now_ms())?;
-            emit(json, &store.get(id)?, |e| format!("retracted m#{}\n", e.id))
+            emit(json, &Recorded::from(store.get(id)?), |e| {
+                format!("retracted m#{}\n", e.id)
+            })
         }
         Command::Tags {
             scope,

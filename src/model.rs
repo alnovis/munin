@@ -8,6 +8,7 @@ use crate::error::{Error, Result};
 pub const MAX_SUMMARY_CHARS: usize = 200;
 pub const MAX_TAGS: usize = 6;
 pub const MAX_NAME_CHARS: usize = 100;
+pub const MAX_GET_IDS: usize = 15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -172,6 +173,51 @@ pub struct NewEntry {
     pub supersedes: Option<i64>,
 }
 
+/// A new entry with fields that may be left out. With `supersedes`, a field
+/// left `None` is taken from the replaced entry; without it, `kind` and
+/// `summary` are required and a missing body or tags are empty.
+#[derive(Debug, Clone)]
+pub struct Draft {
+    /// The current project, already resolved by the caller.
+    pub project: String,
+    /// When set, the entry is owned by this group instead of the project.
+    pub group: Option<String>,
+    pub kind: Option<Kind>,
+    pub summary: Option<String>,
+    pub body: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub supersedes: Option<i64>,
+}
+
+/// What recording or retracting an entry reports back: the entry without its
+/// body and events, which the caller already has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Recorded {
+    pub id: i64,
+    pub owner: Owner,
+    pub kind: Kind,
+    pub summary: String,
+    pub tags: Vec<String>,
+    pub created_at: i64,
+    pub status: Status,
+    pub supersedes: Option<i64>,
+}
+
+impl From<Entry> for Recorded {
+    fn from(entry: Entry) -> Self {
+        Recorded {
+            id: entry.id,
+            owner: entry.owner,
+            kind: entry.kind,
+            summary: entry.summary,
+            tags: entry.tags,
+            created_at: entry.created_at,
+            status: entry.status,
+            supersedes: entry.supersedes,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Entry {
     pub id: i64,
@@ -263,6 +309,21 @@ pub fn normalize_summary(raw: &str) -> Result<String> {
         ));
     }
     Ok(summary.to_owned())
+}
+
+/// The entries one read asks for: `id`, or `ids` with 1 to `MAX_GET_IDS`
+/// items, never both.
+pub fn entry_ids(id: Option<i64>, ids: Option<Vec<i64>>) -> Result<Vec<i64>> {
+    match (id, ids) {
+        (Some(_), Some(_)) => Err(Error::invalid("ids", "give either id or ids, not both")),
+        (Some(id), None) => Ok(vec![id]),
+        (None, Some(ids)) if ids.is_empty() || ids.len() > MAX_GET_IDS => Err(Error::invalid(
+            "ids",
+            format!("got {} ids, expected 1 to {MAX_GET_IDS}", ids.len()),
+        )),
+        (None, Some(ids)) => Ok(ids),
+        (None, None) => Err(Error::invalid("id", "give id, or ids for several entries")),
+    }
 }
 
 pub fn normalize_reason(raw: &str) -> Result<String> {

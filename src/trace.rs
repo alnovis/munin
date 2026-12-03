@@ -294,8 +294,16 @@ fn describe_outgoing(line: &[u8]) -> Option<Value> {
         return Some(Value::Object(out));
     }
     let result = message.get("result")?;
-    let protocol = result.get("protocolVersion")?;
-    out.insert("protocol".into(), protocol.clone());
+    if let Some(protocol) = result.get("protocolVersion") {
+        out.insert("protocol".into(), protocol.clone());
+    } else {
+        // server/discover answers without a handshake: the versions offered,
+        // and below whether instructions went out, not their text.
+        out.insert("versions".into(), result.get("supportedVersions")?.clone());
+    }
+    if let Some(instructions) = result.get("instructions").and_then(Value::as_str) {
+        out.insert("instructions_chars".into(), instructions.len().into());
+    }
     Some(Value::Object(out))
 }
 
@@ -483,6 +491,15 @@ mod tests {
         assert_eq!(describe_outgoing(init).unwrap()["protocol"], "2025-06-18");
         let plain = br#"{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}"#;
         assert!(describe_outgoing(plain).is_none());
+    }
+
+    #[test]
+    fn outgoing_keeps_discover_versions_and_instructions_size() {
+        let discover = br#"{"jsonrpc":"2.0","id":"server-discover-probe-1","result":{"resultType":"complete","supportedVersions":["2026-07-28","2025-11-25"],"capabilities":{},"instructions":"secret text","ttlMs":0,"cacheScope":"private"}}"#;
+        let described = describe_outgoing(discover).unwrap();
+        assert_eq!(described["versions"], json!(["2026-07-28", "2025-11-25"]));
+        assert_eq!(described["instructions_chars"], 11);
+        assert!(!described.to_string().contains("secret"));
     }
 
     fn args(list: &[&str]) -> Vec<String> {
