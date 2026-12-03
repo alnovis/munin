@@ -8,6 +8,11 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Changed
+- The instructions for agents ask to say where and when a measurement was
+  taken, and to record a repeated measurement as a replacement of the old
+  entry, so outdated numbers do not stay in durable kinds
+
 ## [0.4.4] - 2026-12-03
 
 ### Added

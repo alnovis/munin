@@ -32,6 +32,7 @@ migration), search for a `howto` instead of working the steps out again.
 munin tags                        # reuse existing tags instead of inventing new ones
 munin add --kind <kind> --summary "<one line>" --body-file - --tag <t> --tag <t> <<'EOF'
 Context, what was tried, why this choice. Exact names, paths, commands.
+For a measurement, where and when it was taken.
 EOF
 ```
 
@@ -71,7 +72,9 @@ munin add --kind decision --summary "<new>" --supersedes <old-id>
 munin retract <id> --reason "<why it is wrong>"
 ```
 
-Entries are never edited or deleted.
+Entries are never edited or deleted. A measurement is outdated once it is
+taken again: record the new numbers with `--supersedes` on the old entry,
+even when they match.
 
 Refer to an entry in text as m#387, as Munin prints it: a bare #387 reads as
 a GitHub issue. Commands take 387, #387 or m#387.

@@ -32,7 +32,8 @@ AFTER a milestone, a fix, or a decision, call append_memory:
   go in as a howto.
 - summary: one line a future reader can judge relevance by.
 - body: context, what was tried, why this choice. Exact names, paths and
-  commands beat paraphrase.
+  commands beat paraphrase. For a measurement, say where and when it was
+  taken.
 - tags: at most 6. Call get_active_tags first and reuse existing tags.
 - group: set it instead of the project when a decision spans several
   services of one group.
@@ -54,7 +55,9 @@ are listed at session start):
     Implementation: what changed and where (files, functions, commits)
 
 WHEN an entry turns out outdated, append the replacement with
-supersedes: <old id>. When an entry is simply wrong, call retract_memory with
+supersedes: <old id>. A measurement is outdated once it is taken again:
+record the new numbers with supersedes on the old entry, even when they
+match. When an entry is simply wrong, call retract_memory with
 the reason. Entries are never edited or deleted.
 
 Refer to an entry in text as m#387, as Munin prints it: a bare #387 reads as
