@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-03
+
 ### Added
 - `list_memory` takes `tags` and `munin list` takes `--tag` (repeated):
   only entries that carry every tag given are listed, such as every entry
