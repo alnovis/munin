@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::{Options, Store, group_exists, owner_from_columns};
 use crate::error::{Error, Result};
-use crate::model::{Kind, Owner, Status, normalize_name};
+use crate::model::{Kind, Owner, Status, normalize_name, normalize_tags};
 
 pub const DEFAULT_LIMIT: usize = 5;
 pub const MAX_LIMIT: usize = 15;
@@ -141,6 +141,8 @@ pub struct ListQuery {
     /// Same meaning and default as in `SearchQuery`.
     pub scope: Option<Scope>,
     pub kind: Option<Kind>,
+    /// Only entries carrying every one of these tags; empty for no filter.
+    pub tags: Vec<String>,
     pub include_inactive: bool,
     /// `None` lists everything.
     pub limit: Option<usize>,
@@ -401,6 +403,8 @@ impl Store {
     ) -> Result<(Vec<Listed>, i64)> {
         let (scope, project, group) =
             self.scope_params(query.project.as_deref(), query.scope.as_ref())?;
+        let tags = normalize_tags(&query.tags)?;
+        let tags_json = serde_json::to_string(&tags).unwrap_or_else(|_| "[]".to_owned());
 
         let sql = format!(
             "SELECT e.id, e.project, e.group_name, e.kind, e.summary, e.created_at, e.status,
@@ -409,6 +413,9 @@ impl Store {
              FROM entries e
              WHERE (:inactive OR e.status = 'active')
                AND (:kind IS NULL OR e.kind = :kind)
+               AND (SELECT COUNT(*) FROM entry_tags t
+                    WHERE t.entry_id = e.id
+                      AND t.tag IN (SELECT value FROM json_each(:tags))) = :tag_count
                AND ({SCOPE_FILTER})
              ORDER BY {order}
              LIMIT :limit"
@@ -421,6 +428,8 @@ impl Store {
                 named_params! {
                     ":inactive": query.include_inactive,
                     ":kind": query.kind.map(Kind::as_str),
+                    ":tags": tags_json,
+                    ":tag_count": i64::try_from(tags.len()).unwrap_or(i64::MAX),
                     ":scope": scope,
                     ":project": project,
                     ":group": group,

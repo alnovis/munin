@@ -190,7 +190,7 @@ and `superseded_by` (`null` unless superseded).
 | Tool | Input | Result |
 |---|---|---|
 | `search_memory` | `query`, `scope?`, `group?`, `project?`, `include_inactive?`, `deep_history?`, `limit?` | Cards |
-| `list_memory` | `scope?`, `group?`, `project?`, `kind?`, `include_inactive?`, `limit?` | `total`, `returned` and the entries in scope, durable kinds first |
+| `list_memory` | `scope?`, `group?`, `project?`, `kind?`, `tags?`, `include_inactive?`, `limit?` | `total`, `returned` and the entries in scope, durable kinds first |
 | `list_groups` | `project?` | Groups the project belongs to, with their members |
 | `get_entry` | `id` | Full entry plus `supersedes`, `superseded_by`, `events` |
 | `append_memory` | `kind`, `summary`, `body?`, `tags?`, `supersedes?`, `project?` or `group?` | The new entry, as `get_entry` returns it |
@@ -207,8 +207,9 @@ to load a project before it knows what to search for. Scope and status work
 as in section 4. Entries come in decay order: `decision`, `architecture` and
 `howto` first, then `bugfix` and `note`, each part newest first, so a limit
 cuts fading entries before durable ones. Limit: default 50, maximum 200.
-`total` counts every entry that matches; when it exceeds `returned`, narrow
-with `kind` or `scope`. An entry carries the fields of a search card
+`tags` keeps only entries that carry every tag given, lower-cased and
+checked as on write. `total` counts every entry that matches; when it
+exceeds `returned`, narrow with `kind`, `tags` or `scope`. An entry carries the fields of a search card
 (section 4) except `score`.
 `munin list` keeps its own order, newest first, for reading in a terminal.
 
@@ -235,7 +236,7 @@ munin show <id>                   # entry, chain, events
 munin add --kind K --summary S [--body B | --body-file F] [--tag T]... [--supersedes ID] [--project P] [--group G]
 munin retract <id> --reason R
 munin tags [--scope ...] [--group G] [--project P] [--limit N]
-munin list [--scope ...] [--group G] [--project P] [--kind K] [--inactive] [--limit N]   # newest first, no query
+munin list [--scope ...] [--group G] [--project P] [--kind K] [--tag T]... [--inactive] [--limit N]   # newest first, no query
 munin brief [--project P]         # counts, tags, newest decisions; for a SessionStart hook
 munin stat [--scope ...] [--group G] [--project P]               # what memory holds, how it grows (6.2)
 munin review [--scope ...] [--group G] [--project P] [--limit N] # what needs a human look (6.2)

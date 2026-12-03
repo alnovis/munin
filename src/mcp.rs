@@ -114,6 +114,9 @@ pub struct ListParams {
     pub project: Option<String>,
     /// Only entries of this kind.
     pub kind: Option<KindParam>,
+    /// Only entries carrying every one of these tags.
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// Also return superseded and retracted entries.
     #[serde(default)]
     pub include_inactive: bool,
@@ -246,6 +249,7 @@ impl Server {
             project: self.scoped_project(scope.as_ref(), p.project.as_deref())?,
             scope,
             kind: p.kind.map(Into::into),
+            tags: p.tags,
             include_inactive: p.include_inactive,
             limit: p.limit,
         };

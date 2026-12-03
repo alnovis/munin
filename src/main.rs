@@ -116,6 +116,9 @@ enum Command {
         /// Only entries of this kind: decision, architecture, bugfix, note or howto
         #[arg(long)]
         kind: Option<Kind>,
+        /// Only entries with this tag; repeat to require several
+        #[arg(long = "tag")]
+        tags: Vec<String>,
         /// Include superseded and retracted entries
         #[arg(long)]
         inactive: bool,
@@ -422,6 +425,7 @@ fn run(cli: Cli) -> CliResult<()> {
             scope,
             project,
             kind,
+            tags,
             inactive,
             limit,
         } => {
@@ -430,6 +434,7 @@ fn run(cli: Cli) -> CliResult<()> {
                 project: scoped_project(scope.as_ref(), project.as_deref())?,
                 scope,
                 kind,
+                tags,
                 include_inactive: inactive,
                 limit,
             };

@@ -8,6 +8,11 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- `list_memory` takes `tags` and `munin list` takes `--tag` (repeated):
+  only entries that carry every tag given are listed, such as every entry
+  of one task
+
 ### Changed
 - `munin hook prompt` prints the tags of each entry and, when a task number
   has more than five entries, a line saying so and how to list them

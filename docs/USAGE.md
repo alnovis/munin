@@ -101,7 +101,9 @@ Without a query, `munin list` shows every entry in scope, newest first.
 Agents get the same over MCP as `list_memory`, ordered for a limit instead:
 `decision`, `architecture` and `howto` first, then `bugfix` and `note`, each
 newest first. Its limit is 1 to 200, 50 by default, and `total` tells how
-many entries matched before the limit.
+many entries matched before the limit. Both take tags to keep only entries
+that carry all of them (`--tag`, repeated; `tags` over MCP), such as every
+entry of one task.
 
 ## Superseding and retracting
 
@@ -240,6 +242,7 @@ munin brief
 munin list                                  # current project (or its group)
 munin list --scope all --kind decision      # all decisions in every project
 munin list --inactive --limit 20            # include superseded and retracted
+munin list --scope all --tag proj-123       # every entry of one task
 
 # How memory grows, and what needs a look
 munin stat --scope all

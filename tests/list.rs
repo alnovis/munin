@@ -22,6 +22,7 @@ fn query(project: &str) -> ListQuery {
         project: Some(project.to_owned()),
         scope: None,
         kind: None,
+        tags: Vec::new(),
         include_inactive: false,
         limit: None,
     }
@@ -223,6 +224,44 @@ fn overview_puts_durable_kinds_first_and_counts_all() {
 }
 
 #[test]
+fn tags_filter_requires_every_tag() {
+    let mut store = Store::open_in_memory().unwrap();
+    let mut tagged = |summary: &str, tags: &[&str], at: i64| {
+        let mut new = entry("scry", Kind::Note, summary);
+        new.tags = tags.iter().map(|t| (*t).to_owned()).collect();
+        store.append(&new, at).unwrap()
+    };
+    let first = tagged("first result", &["abc-1", "progress"], NOW - 2 * DAY);
+    let cause = tagged("cause found", &["abc-1"], NOW - DAY);
+    let second = tagged("second result", &["abc-1", "progress"], NOW);
+    tagged("other task", &["abc-2", "progress"], NOW);
+
+    let with = |tags: &[&str]| ListQuery {
+        tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+        ..query("scry")
+    };
+    assert_eq!(ids(&store, &with(&["abc-1"])), vec![second, cause, first]);
+    assert_eq!(
+        ids(&store, &with(&["abc-1", "progress"])),
+        vec![second, first]
+    );
+    assert_eq!(
+        ids(&store, &with(&["ABC-1", "progress"])),
+        vec![second, first],
+        "tags are lower-cased as on write"
+    );
+    assert_eq!(ids(&store, &with(&["abc-3"])), Vec::<i64>::new());
+
+    let o = store.overview(&with(&["abc-1", "progress"]), NOW).unwrap();
+    assert_eq!((o.total, o.returned), (2, 2));
+
+    assert!(matches!(
+        store.list(&with(&["no spaces"]), NOW),
+        Err(Error::Invalid { field: "tags", .. })
+    ));
+}
+
+#[test]
 fn overview_limit_defaults_to_50() {
     let mut store = Store::open_in_memory().unwrap();
     for i in 0..60 {
@@ -257,7 +296,15 @@ fn cli_lists_everything() {
     };
 
     assert_eq!(run(&["list"]), "no entries\n");
-    run(&["add", "--kind", "note", "--summary", "first"]);
+    run(&[
+        "add",
+        "--kind",
+        "note",
+        "--summary",
+        "first",
+        "--tag",
+        "abc-1",
+    ]);
     run(&[
         "add",
         "--kind",
@@ -276,5 +323,10 @@ fn cli_lists_everything() {
     assert!(
         !decisions.contains("first") && decisions.contains("second"),
         "{decisions}"
+    );
+    let tagged = run(&["list", "--scope", "all", "--tag", "abc-1"]);
+    assert!(
+        tagged.contains("first") && !tagged.contains("second"),
+        "{tagged}"
     );
 }
