@@ -19,15 +19,13 @@ migration):
 
 AFTER a milestone, a fix, or a decision, call append_memory:
 - kind: decision      a choice or convention that holds until replaced
-        architecture  how a system is built or behaves: data, schemas,
-                      services, tools, measured limits
+        architecture  how the system is built
         bugfix        a problem, its cause and the fix
         note          anything else worth knowing next time
         howto         steps to do something again: commands, in order,
                       with <placeholders> for what changes each time
   decision, architecture and howto never fade; bugfix and note fade over
-  about a month, so a fact that will still matter later goes in a kind
-  that does not fade.
+  about a month.
   Steps the user had to explain, or that took several tries to get right,
   go in as a howto.
 - summary: one line a future reader can judge relevance by.

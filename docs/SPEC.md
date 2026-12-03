@@ -356,9 +356,8 @@ Both share these definitions:
 
 1. Possible duplicates, newest pair first, with the command that retracts
    the newer one: `munin retract <newer> --reason "duplicate of <older>"`.
-2. Fading entries, oldest first. One that still holds should be recorded
-   again with `--supersedes <id>`, as `decision` for a choice or
-   `architecture` for how a system is built or behaves.
+2. Fading entries, oldest first. One that holds a lasting decision should
+   be recorded again as `decision` with `--supersedes <id>`.
 3. Similar tags, with the use count of each, so the more used one can be
    preferred from now on.
 4. Single-use tags and active entries without tags.

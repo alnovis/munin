@@ -9,6 +9,11 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 ## [Unreleased]
 
 ### Changed
+- `architecture` is again described as how the system is built, and
+  `munin review` again advises re-recording a fading entry only as
+  `decision`: the 0.4.4 wording that added how systems behave and measured
+  limits mixed facts into `architecture`, where nothing shows them going
+  stale
 - The instructions for agents ask to say where and when a measurement was
   taken, and to record a repeated measurement as a replacement of the old
   entry, so outdated numbers do not stay in durable kinds
