@@ -1,4 +1,4 @@
-use munin::time::week_start_ms;
+use munin::time::day_start_ms;
 use munin::{
     ClientConversations, ClientShare, Kind, KindCounts, LoggedRead, NewEntry, Owner, ReadKind,
     ReadSource, Scope, SessionStart, Store, TagCount,
@@ -36,7 +36,8 @@ fn empty_project() {
     assert_eq!((stat.decaying, stat.fading), (0, 0));
     assert_eq!(stat.weeks.len(), 8);
     assert!(stat.weeks.iter().all(|w| w.recorded == 0));
-    assert_eq!(stat.weeks[7].start_ms, week_start_ms(NOW));
+    assert_eq!(stat.weeks[7].start_ms, day_start_ms(NOW) - 6 * DAY);
+    assert_eq!(stat.recorded_today, 0);
     assert_eq!(
         (stat.tags_in_use, stat.single_use_tags, stat.untagged),
         (0, 0, 0)
@@ -120,15 +121,13 @@ fn counts_in_project_scope() {
     let week_of = |at: i64| {
         stat.weeks
             .iter()
-            .find(|w| w.start_ms == week_start_ms(at))
+            .find(|w| w.start_ms <= at && at < w.start_ms + 7 * DAY)
             .unwrap()
             .recorded
     };
     assert_eq!(week_of(NOW - 40 * DAY), 1);
-    assert_eq!(
-        week_of(NOW),
-        1 + u64::from(week_start_ms(NOW - DAY) == week_start_ms(NOW))
-    );
+    assert_eq!(week_of(NOW), 2, "the last 7 days end with today");
+    assert_eq!(stat.recorded_today, 1, "yesterday's bugfix is not today's");
 
     assert_eq!(
         (stat.tags_in_use, stat.single_use_tags, stat.untagged),
@@ -272,11 +271,24 @@ fn usage_from_the_log() {
             NOW - 100 * DAY,
         )
         .unwrap();
+    let stale = store
+        .append(&entry("scry", Kind::Note, "stale", &[]), NOW - 100 * DAY)
+        .unwrap();
+    store
+        .record_read(
+            &logged(None, ReadKind::Get, "scry", 1, &[stale]),
+            NOW - 100 * DAY,
+        )
+        .unwrap();
 
     let usage = store.stat(Some("scry"), None, NOW).unwrap().usage;
     assert_eq!((usage.searches, usage.empty_searches), (3, 2));
     let read: Vec<(i64, i64)> = usage.most_read.iter().map(|r| (r.id, r.reads)).collect();
     assert_eq!(read, vec![(b, 2), (a, 1)]);
+    assert_eq!(
+        usage.read_entries, 2,
+        "stale was read before the window only"
+    );
 
     let all = store.stat(None, Some(&Scope::All), NOW).unwrap().usage;
     assert_eq!(all.most_read[0].reads, 2);

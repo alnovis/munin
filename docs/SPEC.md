@@ -296,20 +296,33 @@ Both share these definitions:
 `munin stat` prints:
 
 - the scope, the size of the database file, and the dates of the oldest and
-  newest entry in scope;
+  newest entry in scope with the number of days they span;
 - entries by status (`active`, `superseded`, `retracted`), and active
   entries by kind;
-- how many of the active `bugfix` and `note` entries are fading;
-- entries recorded in each of the last 8 weeks (weeks start on Monday,
-  UTC), any status, so a drop to zero is visible;
+- how many of the active `bugfix` and `note` entries are fading, and the
+  half-life that is measured against;
+- entries recorded today (since 00:00 UTC) and in the last 7 days, any
+  status;
+- entries recorded in each of the last 8 periods of 7 days, any status.
+  The periods follow UTC days and the last one ends with today, so every
+  period is 7 days long and today's entries are in the last one. The chart
+  starts at the period of the oldest entry in scope, so a drop to zero
+  after it is visible;
 - tags in use, single-use tags, active entries without tags, and the 5 most
   used tags;
-- with `--scope all` or a group, one line per owner (project or group):
-  active entries and the date of the newest one;
-- from the usage log (section 3.1), for the last 8 weeks: searches that
-  returned nothing, the 5 entries read most often with `get`, and, per
-  client, how often the agent searched. Sessions are counted by the
-  project they started in, reads by the current project of the call.
+- with `--scope all` or a group, one line per owner (project or group),
+  most active entries first: active entries and the date of the newest
+  one. When more than 11 owners have active entries, the first 10 get a
+  line each and the rest share one, with their number and their active
+  entries summed;
+- from the usage log (section 3.1), for the same 8 periods: searches that
+  returned nothing, also as a share of all searches; how many active
+  entries in scope were read with `get` at least once, out of all active
+  entries in scope; the 5 entries read most often with `get`, each line cut
+  to 80 characters; and, per client, how often the agent searched.
+  Sessions are counted by the project they started in, searches and the
+  most read entries by the current project of the call, and the entries
+  read at least once by the project or group that owns them.
 
   How often the agent searched counts only sessions written by schema 4 or
   later; older rows lack what it needs, so the line says
@@ -323,10 +336,11 @@ Both share these definitions:
   to `unknown` when it reported none.
   - Claude Code (per run), pi (per conversation) and every other client
     (per server process, unverified): closed sessions and how many of them
-    searched. A session is closed when it has `ended_at`, or when more than
-    30 minutes have passed since its last activity, the latest of its
-    start, its first call and its reads; one closed without `ended_at` is
-    counted and shown as aborted. A session still in use but idle that
+    searched, also as a percentage. A session is closed when it has
+    `ended_at`, or when more than 30 minutes have passed since its last
+    activity, the latest of its start, its first call and its reads; one
+    closed without `ended_at` is counted and shown as closed after 30
+    minutes idle. A session still in use but idle that
     long is closed only for that run, since `munin stat` works it out again
     each time. A session shorter than 60 seconds with no `first_call_at` is
     a probe, such as `claude mcp list` or `pi mcp list`, and is not

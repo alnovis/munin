@@ -4,7 +4,7 @@ use super::search::{KindCounts, LOG_SCOPE_FILTER, MS_PER_DAY, SCOPE_FILTER, SCOP
 use super::{Store, owner_from_columns};
 use crate::error::Result;
 use crate::model::Owner;
-use crate::time::week_start_ms;
+use crate::time::day_start_ms;
 
 /// An active `bugfix` or `note` whose decay is below this is fading.
 pub const FADING_BELOW: f64 = 0.5;
@@ -13,7 +13,7 @@ pub const STAT_TOP_TAGS: usize = 5;
 pub const STAT_MOST_READ: usize = 5;
 
 /// What memory holds in a scope and how it grows; see `munin stat`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Stat {
     /// Creation times of the oldest and newest entry in scope, any status.
     pub oldest_ms: Option<i64>,
@@ -25,7 +25,12 @@ pub struct Stat {
     /// Active `bugfix` and `note` entries, and how many of them are fading.
     pub decaying: i64,
     pub fading: i64,
-    /// Entries recorded in each of the last `STAT_WEEKS` weeks, oldest first.
+    /// The half-life `fading` is measured against.
+    pub half_life_days: f64,
+    /// Entries recorded since 00:00 UTC today, any status.
+    pub recorded_today: u64,
+    /// Entries recorded in each of the last `STAT_WEEKS` periods of 7 days,
+    /// oldest first; the last one ends with today.
     pub weeks: Vec<WeekCount>,
     pub tags_in_use: i64,
     pub single_use_tags: i64,
@@ -60,6 +65,8 @@ pub struct Usage {
     pub searches: i64,
     /// Searches that returned nothing.
     pub empty_searches: i64,
+    /// Active entries in scope read at least once with `get`.
+    pub read_entries: i64,
     /// Entries read most often with `get`, most reads first.
     pub most_read: Vec<ReadCount>,
 }
@@ -138,7 +145,7 @@ pub struct ReadCount {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeekCount {
-    /// Monday 00:00 UTC.
+    /// 00:00 UTC of the first of its 7 days.
     pub start_ms: i64,
     pub recorded: u64,
 }
@@ -201,7 +208,8 @@ impl Store {
         )?;
 
         let week = 7 * MS_PER_DAY;
-        let first = week_start_ms(now_ms) - (STAT_WEEKS as i64 - 1) * week;
+        let today = day_start_ms(now_ms);
+        let first = today + MS_PER_DAY - STAT_WEEKS as i64 * week;
         let mut weeks: Vec<WeekCount> = (0..STAT_WEEKS as i64)
             .map(|i| WeekCount {
                 start_ms: first + i * week,
@@ -225,10 +233,12 @@ impl Store {
                 |row| row.get::<_, i64>(0),
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut recorded_today = 0;
         for at in created {
             if let Some(w) = weeks.get_mut(((at - first) / week) as usize) {
                 w.recorded += 1;
             }
+            recorded_today += u64::from(at >= today);
         }
 
         let tags = self.tag_counts(scope, project.as_deref(), group.as_deref())?;
@@ -274,6 +284,8 @@ impl Store {
             kinds,
             decaying,
             fading,
+            half_life_days: self.half_life_days,
+            recorded_today,
             weeks,
             tags_in_use: tags.len() as i64,
             single_use_tags: tags.iter().filter(|t| t.count == 1).count() as i64,
@@ -332,6 +344,15 @@ impl Store {
             .query_row(&sql, params, |row| Ok((row.get(0)?, row.get(1)?)))?;
 
         let sql = format!(
+            "SELECT COUNT(DISTINCT h.entry_id) FROM read_hits h
+             JOIN reads r ON r.id = h.read_id
+             JOIN entries e ON e.id = h.entry_id
+             WHERE r.tool = 'get' AND r.at >= :from AND e.status = 'active'
+               AND ({SCOPE_FILTER})"
+        );
+        let read_entries = self.conn.query_row(&sql, params, |row| row.get(0))?;
+
+        let sql = format!(
             "SELECT h.entry_id, e.summary, COUNT(*) AS n FROM read_hits h
              JOIN reads r ON r.id = h.read_id
              JOIN entries e ON e.id = h.entry_id
@@ -358,6 +379,7 @@ impl Store {
             conversations,
             searches,
             empty_searches,
+            read_entries,
             most_read,
         })
     }

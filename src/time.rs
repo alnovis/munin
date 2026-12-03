@@ -32,11 +32,9 @@ pub fn format_utc_compact(ms: i64) -> String {
     )
 }
 
-/// Start of the week (Monday 00:00 UTC) that contains `ms`.
-pub fn week_start_ms(ms: i64) -> i64 {
-    let days = ms.div_euclid(86_400_000);
-    // 1970-01-01 was a Thursday, three days after a Monday.
-    (days - (days + 3).rem_euclid(7)) * 86_400_000
+/// Start of the day (00:00 UTC) that contains `ms`.
+pub fn day_start_ms(ms: i64) -> i64 {
+    ms.div_euclid(86_400_000) * 86_400_000
 }
 
 /// Parses a UTC timestamp such as `2026-11-27T07:47:46.206Z` (as written in
@@ -97,18 +95,18 @@ mod tests {
     }
 
     #[test]
-    fn weeks_start_on_monday() {
-        let monday = parse_utc_ms("2026-11-30T00:00:00Z").unwrap();
-        assert_eq!(week_start_ms(monday), monday);
+    fn days_start_at_midnight_utc() {
+        let day = parse_utc_ms("2026-12-03T00:00:00Z").unwrap();
+        assert_eq!(day_start_ms(day), day);
         assert_eq!(
-            week_start_ms(parse_utc_ms("2026-12-06T23:59:59Z").unwrap()),
-            monday
+            day_start_ms(parse_utc_ms("2026-12-03T23:59:59Z").unwrap()),
+            day
         );
         assert_eq!(
-            week_start_ms(monday - 1),
-            parse_utc_ms("2026-11-23T00:00:00Z").unwrap()
+            day_start_ms(day - 1),
+            parse_utc_ms("2026-12-02T00:00:00Z").unwrap()
         );
-        assert_eq!(format_utc(week_start_ms(0)), "1969-12-29 00:00 UTC");
+        assert_eq!(format_utc(day_start_ms(-1)), "1969-12-31 00:00 UTC");
     }
 
     #[test]

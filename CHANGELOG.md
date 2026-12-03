@@ -8,6 +8,26 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- `munin stat` shows how many active entries were read with `get` at
+  least once in the last 8 weeks, out of all active entries in scope
+- `munin stat` shows how many entries were recorded today and in the last
+  7 days
+
+### Changed
+- `munin stat` counts entries per 7 days ending today instead of per
+  calendar week starting Monday, so the current period is never a partial
+  week and every bar covers 7 days; the usage log covers the same 8
+  periods
+- `munin stat` reads more easily: the date range moves to its own `span`
+  line with the number of days; the fading line names the half-life;
+  shares of sessions that searched and of searches that found nothing are
+  given as percentages; each usage line names its own window; sessions
+  closed by the idle rule read `closed after 30 min idle` instead of
+  `aborted`; the chart starts at the period of the first entry; past
+  10 owners the rest share one line; `most read` lines are cut to 80
+  characters
+
 ### Fixed
 - `pin-project-lite` 0.2.19 replaces 0.2.18, which was yanked from crates.io
 

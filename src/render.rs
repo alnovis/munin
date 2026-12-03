@@ -1,13 +1,19 @@
 use std::fmt::Write;
 
+use munin::store::{IDLE_CLOSE_MS, STAT_WEEKS};
 use munin::time::format_utc;
 use munin::{
-    Brief, Card, Entry, EventKind, Group, Listed, Review, ReviewEntry, Section, Stat, Status,
-    TagUse,
+    Brief, Card, ClientConversations, ClientShare, Entry, EventKind, Group, Listed, Review,
+    ReviewEntry, Section, Stat, Status, TagUse,
 };
 
 /// Longest bar in the weekly chart of `stat`.
 const BAR_WIDTH: u64 = 40;
+/// Owners `stat` lists one per line; the rest share one line.
+const OWNERS_SHOWN: usize = 10;
+/// Lines of `most read` in `stat` are cut to this many characters.
+const LINE_WIDTH: usize = 80;
+const DAY_MS: i64 = 86_400_000;
 
 pub fn listed(listed: &[Listed]) -> String {
     if listed.is_empty() {
@@ -177,12 +183,22 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
     };
     let _ = writeln!(
         out,
-        "entries   {} active, {} superseded, {} retracted; {} .. {}",
-        stat.active,
-        stat.superseded,
-        stat.retracted,
+        "entries   {} active, {} superseded, {} retracted",
+        stat.active, stat.superseded, stat.retracted
+    );
+    let days = newest / DAY_MS - oldest / DAY_MS + 1;
+    let _ = writeln!(
+        out,
+        "span      {} .. {}, {}",
         date(oldest),
-        date(newest)
+        date(newest),
+        count(days, "day", "days")
+    );
+    let last_week = stat.weeks.last().map_or(0, |w| w.recorded);
+    let _ = writeln!(
+        out,
+        "recorded  {} today, {} in the last 7 days",
+        stat.recorded_today, last_week
     );
     let k = &stat.kinds;
     let _ = writeln!(
@@ -192,18 +208,18 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
     );
     let _ = writeln!(
         out,
-        "fading    {} of {} {} older than one half-life",
+        "fading    {} of {} older than one half-life ({} days)",
+        stat.fading,
         count(
-            stat.fading,
+            stat.decaying,
             "bugfix and note entry",
             "bugfix and note entries"
         ),
-        stat.decaying,
-        if stat.fading == 1 { "is" } else { "are" }
+        stat.half_life_days
     );
     let _ = writeln!(
         out,
-        "tags      {} in use, {} used once, {} without tags",
+        "tags      {} in use, {} used once, {} untagged",
         stat.tags_in_use,
         stat.single_use_tags,
         count(stat.untagged, "active entry", "active entries")
@@ -217,17 +233,28 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
         let _ = writeln!(out, "top tags  {}", top.join(", "));
     }
 
-    out.push_str("\nrecorded per week (weeks start Monday, UTC)\n");
-    let most = stat.weeks.iter().map(|w| w.recorded).max().unwrap_or(0);
-    for week in &stat.weeks {
+    let first = stat
+        .weeks
+        .iter()
+        .position(|w| w.start_ms + 7 * DAY_MS > oldest)
+        .unwrap_or(0);
+    let weeks = &stat.weeks[first..];
+    out.push_str("\nrecorded per 7 days (UTC), the last ending today");
+    if first > 0 {
+        out.push_str(", from the first entry");
+    }
+    out.push('\n');
+    let most = weeks.iter().map(|w| w.recorded).max().unwrap_or(0);
+    for week in weeks {
         let bar = if most == 0 {
             0
         } else {
             (week.recorded * BAR_WIDTH).div_ceil(most)
         };
         let line = format!(
-            "  {}  {:>4}  {}",
+            "  {} .. {}  {:>4}  {}",
             date(week.start_ms),
+            date(week.start_ms + 6 * DAY_MS),
             week.recorded,
             "#".repeat(bar as usize)
         );
@@ -235,73 +262,140 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
     }
 
     if !stat.owners.is_empty() {
-        out.push_str("\nactive entries by owner\n");
-        let width = stat
-            .owners
+        let shown = if stat.owners.len() > OWNERS_SHOWN + 1 {
+            OWNERS_SHOWN
+        } else {
+            stat.owners.len()
+        };
+        let (shown, rest) = stat.owners.split_at(shown);
+        let names: Vec<String> = shown.iter().map(|o| o.owner.to_string()).collect();
+        let more = count(rest.len() as i64, "more owner", "more owners");
+        let width = names
             .iter()
-            .map(|o| o.owner.to_string().len())
+            .map(String::len)
+            .chain([more.len(), "owner".len()])
             .max()
             .unwrap_or(0);
-        for o in &stat.owners {
+        out.push_str("\nactive entries by owner\n");
+        let _ = writeln!(out, "  {:width$}  active  newest", "owner");
+        for (o, name) in shown.iter().zip(&names) {
             let _ = writeln!(
                 out,
-                "  {:width$}  {:>4}  newest {}",
-                o.owner.to_string(),
+                "  {name:width$}  {:>6}  {}",
                 o.active,
                 date(o.newest_ms)
             );
+        }
+        if !rest.is_empty() {
+            let active: i64 = rest.iter().map(|o| o.active).sum();
+            let _ = writeln!(out, "  {more:width$}  {active:>6}");
         }
     }
 
     let usage = &stat.usage;
     let any_client = !usage.shares.is_empty() || !usage.conversations.is_empty();
     if !any_client && usage.searches == 0 && usage.most_read.is_empty() {
-        out.push_str("\nusage log (last 8 weeks): nothing logged yet\n");
+        let _ = writeln!(
+            out,
+            "\nusage log (last {STAT_WEEKS} weeks): nothing logged yet"
+        );
         return out;
     }
-    out.push_str("\nusage log (last 8 weeks)\n");
+    out.push_str("\nusage log\n");
     if let Some(since) = usage.searched_since_ms
         && any_client
     {
-        let _ = writeln!(out, "  searched   since {}, per client:", date(since));
-        for s in &usage.shares {
+        let _ = writeln!(out, "  searched   since {}, per client", date(since));
+        let shares: Vec<(String, &ClientShare)> = usage
+            .shares
+            .iter()
+            .map(|s| {
+                let label = format!("{} ({})", client_label(&s.client), client_unit(&s.client));
+                (label, s)
+            })
+            .collect();
+        let conversations: Vec<(String, &ClientConversations)> = usage
+            .conversations
+            .iter()
+            .map(|c| (format!("{} (per conversation)", client_label(&c.client)), c))
+            .collect();
+        let width = shares
+            .iter()
+            .map(|(label, _)| label.len())
+            .chain(conversations.iter().map(|(label, _)| label.len()))
+            .max()
+            .unwrap_or(0);
+        for (label, s) in &shares {
             let aborted = if s.aborted > 0 {
-                format!(", {} aborted", s.aborted)
+                format!(
+                    ", {} closed after {} min idle",
+                    s.aborted,
+                    IDLE_CLOSE_MS / 60_000
+                )
             } else {
                 String::new()
             };
             let _ = writeln!(
                 out,
-                "    {} ({}): {} of {}{aborted}",
-                client_label(&s.client),
-                client_unit(&s.client),
+                "    {label:width$}  {} of {} ({}){aborted}",
                 s.searched,
-                count(s.sessions, "session", "sessions")
+                count(s.sessions, "session", "sessions"),
+                percent(s.searched, s.sessions)
             );
         }
-        for c in &usage.conversations {
+        for (label, c) in &conversations {
             let _ = writeln!(
                 out,
-                "    {} (per conversation): {} with a search",
-                client_label(&c.client),
-                count(c.searched, "conversation", "conversations")
+                "    {label:width$}  {}",
+                count(
+                    c.searched,
+                    "conversation with a search",
+                    "conversations with a search"
+                )
             );
         }
     }
+    let empty = if usage.searches > 0 {
+        format!(" ({})", percent(usage.empty_searches, usage.searches))
+    } else {
+        String::new()
+    };
     let _ = writeln!(
         out,
-        "  searches   {}, {} found nothing",
+        "  searches   last {STAT_WEEKS} weeks: {}, {} found nothing{empty}",
         usage.searches, usage.empty_searches
     );
-    for (i, read) in usage.most_read.iter().enumerate() {
-        let label = if i == 0 { "most read" } else { "" };
+    if stat.active > 0 {
         let _ = writeln!(
             out,
-            "  {label:9}  m#{} read {}: {}",
-            read.id,
-            count(read.reads, "time", "times"),
-            read.summary
+            "  read       last {STAT_WEEKS} weeks: {} of {} with get ({})",
+            usage.read_entries,
+            count(stat.active, "active entry", "active entries"),
+            percent(usage.read_entries, stat.active)
         );
+    }
+    if !usage.most_read.is_empty() {
+        let _ = writeln!(out, "  most read  last {STAT_WEEKS} weeks, with get");
+        let ids: Vec<String> = usage
+            .most_read
+            .iter()
+            .map(|r| format!("m#{}", r.id))
+            .collect();
+        let id_width = ids.iter().map(String::len).max().unwrap_or(0);
+        let reads_width = usage
+            .most_read
+            .iter()
+            .map(|r| r.reads.to_string().len() + 1)
+            .max()
+            .unwrap_or(0);
+        for (read, id) in usage.most_read.iter().zip(&ids) {
+            let line = format!(
+                "    {id:id_width$}  {:>reads_width$}  {}",
+                format!("{}x", read.reads),
+                read.summary
+            );
+            let _ = writeln!(out, "{}", cut(&line, LINE_WIDTH));
+        }
     }
     out
 }
@@ -475,6 +569,20 @@ fn count(n: i64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// `part` as a whole percentage of `whole`, which must not be zero.
+fn percent(part: i64, whole: i64) -> String {
+    format!("{}%", (part * 100 + whole / 2) / whole)
+}
+
+/// `line` cut to `width` characters, the cut marked with `...`.
+fn cut(line: &str, width: usize) -> String {
+    if line.chars().count() <= width {
+        return line.to_owned();
+    }
+    let kept: String = line.chars().take(width - 3).collect();
+    format!("{}...", kept.trim_end())
+}
+
 fn client_label(client: &str) -> &str {
     match client {
         "claude-code" => "Claude Code",
@@ -526,5 +634,20 @@ mod tests {
         assert_eq!(count(1, "session", "sessions"), "1 session");
         assert_eq!(count(0, "session", "sessions"), "0 sessions");
         assert_eq!(count(2, "time", "times"), "2 times");
+    }
+
+    #[test]
+    fn percent_rounds_to_whole() {
+        assert_eq!(percent(8, 17), "47%");
+        assert_eq!(percent(1, 200), "1%");
+        assert_eq!(percent(0, 3), "0%");
+    }
+
+    #[test]
+    fn cut_marks_the_cut() {
+        assert_eq!(cut("short", 10), "short");
+        assert_eq!(cut("exactly 10", 10), "exactly 10");
+        assert_eq!(cut("one two three", 10), "one two...");
+        assert_eq!(cut("one two  three", 11), "one two...");
     }
 }

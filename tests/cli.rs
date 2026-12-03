@@ -411,7 +411,13 @@ fn stat_and_review() {
     );
     assert!(stat.contains("1 decision, 0 architecture"), "{stat}");
     assert!(stat.contains("2 in use, 2 used once"), "{stat}");
-    assert!(stat.contains("recorded per week"), "{stat}");
+    assert!(stat.contains("2 in the last 7 days"), "{stat}");
+    assert!(stat.contains("recorded per 7 days"), "{stat}");
+    assert!(stat.contains("from the first entry"), "{stat}");
+    assert!(
+        stat.contains("older than one half-life (30 days)"),
+        "{stat}"
+    );
 
     let review = sb.ok(&["review"]);
     assert!(review.contains("possible duplicates (1)"), "{review}");
