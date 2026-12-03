@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
 ### Added
 - Kind `fact`: how a system, data or a tool behaves as observed -- limits,
   quirks, versions in use, measured numbers. It does not fade with age;
