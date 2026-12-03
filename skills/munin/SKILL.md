@@ -36,12 +36,14 @@ EOF
 ```
 
 - `--kind`: `decision` (a choice that holds until replaced),
-  `architecture` (how the system is built), `bugfix` (problem, cause, fix),
-  `note` (anything else), `howto` (steps to do something again: commands in
-  order, `<placeholders>` for what changes each time). `decision`,
-  `architecture` and `howto` never fade; `bugfix` and `note` fade over about
-  a month. Steps the user had to explain, or that took several tries to get
-  right, go in as a `howto`.
+  `architecture` (how a system is built or behaves: data, schemas, services,
+  tools, measured limits), `bugfix` (problem, cause, fix), `note` (anything
+  else), `howto` (steps to do something again: commands in order,
+  `<placeholders>` for what changes each time). `decision`, `architecture`
+  and `howto` never fade; `bugfix` and `note` fade over about a month, so a
+  fact that will still matter later goes in a kind that does not fade.
+  Steps the user had to explain, or that took several tries to get right,
+  go in as a `howto`.
 - `--summary`: one line, at most 200 characters.
 - `--tag`: at most 6.
 - `--group <name>` instead of the project, when a decision spans the
@@ -53,7 +55,8 @@ When the work has a task number (PROJ-123; a GitHub issue as gh-6), look it
 up first, history included, then record under it:
 
 ```bash
-munin search PROJ-123 --deep --inactive --scope all
+munin list --scope all --tag proj-123                # every entry recorded under it
+munin search PROJ-123 --deep --inactive --scope all  # also replaced ones and mentions
 munin add --kind bugfix --summary "[PROJ-123] <one line>" --tag proj-123 --tag <component> --body-file - <<'EOF'
 Summary: what was asked
 Root cause: why it happened (for a bug)

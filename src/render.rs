@@ -442,8 +442,9 @@ pub fn review(review: &Review, scope: &str) -> String {
     if f.total > 0 {
         let _ = writeln!(
             out,
-            "\nfading entries ({}): one that holds a lasting decision should be recorded \
-             again with --kind decision --supersedes <id>",
+            "\nfading entries ({}): one that still holds should be recorded again with \
+             --supersedes <id>, as --kind decision for a choice or --kind architecture for \
+             how a system is built or behaves",
             f.total
         );
         for e in &f.items {

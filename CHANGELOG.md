@@ -21,6 +21,12 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
   of searching for it as text: active entries only, decisions, architecture
   and howtos first, so superseded entries, other tasks that mention the
   number and a long series of notes no longer take the five places
+- The instructions for agents describe `architecture` as how a system is
+  built or behaves, ask for a kind that does not fade for facts that will
+  still matter later, and look a task number up with `list_memory` and its
+  tag first
+- `munin review` advises recording a fading entry that still holds again as
+  `decision` or `architecture`, not only `decision`
 
 ## [0.4.3] - 2026-12-03
 

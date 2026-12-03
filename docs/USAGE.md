@@ -26,7 +26,7 @@ optional Markdown `body`, up to 6 tags and a kind.
 | Kind | For | Fades with age |
 |------|-----|----------------|
 | `decision` | a choice or convention that holds until replaced | no |
-| `architecture` | how the system is built | no |
+| `architecture` | how a system is built or behaves: data, schemas, services, tools, measured limits | no |
 | `bugfix` | a problem, its cause and the fix | yes, half its weight every 30 days |
 | `note` | anything else | yes, half its weight every 30 days |
 | `howto` | steps to do something again: commands in order, `<placeholders>` for what changes | no |
@@ -183,7 +183,7 @@ upgrade to 0.4 (`since <date>`): older sessions lack what they need.
 | Section | What to do |
 |---------|------------|
 | Possible duplicates: summaries sharing 60% of their words | retract the newer one; the command is printed |
-| Fading entries | if one holds a lasting decision, record it again as `decision` with `--supersedes` |
+| Fading entries | if one still holds, record it again with `--supersedes`: as `decision` for a choice, as `architecture` for how a system is built or behaves |
 | Similar tags (`relay` and `relays`) | prefer the more used one from now on |
 | Single-use tags, entries without tags | nothing to run; a sign that agents do not reuse the tag vocabulary |
 | Searches that found nothing, most frequent first | record what is missing, or add the words agents search with as tags |

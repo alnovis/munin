@@ -19,13 +19,15 @@ migration):
 
 AFTER a milestone, a fix, or a decision, call append_memory:
 - kind: decision      a choice or convention that holds until replaced
-        architecture  how the system is built
+        architecture  how a system is built or behaves: data, schemas,
+                      services, tools, measured limits
         bugfix        a problem, its cause and the fix
         note          anything else worth knowing next time
         howto         steps to do something again: commands, in order,
                       with <placeholders> for what changes each time
   decision, architecture and howto never fade; bugfix and note fade over
-  about a month.
+  about a month, so a fact that will still matter later goes in a kind
+  that does not fade.
   Steps the user had to explain, or that took several tries to get right,
   go in as a howto.
 - summary: one line a future reader can judge relevance by.
@@ -38,8 +40,11 @@ AFTER a milestone, a fix, or a decision, call append_memory:
 TASKS: when the work has a task number (by default a tracker key such as
 PROJ-123, or a GitHub issue written gh-6; other formats, when configured,
 are listed at session start):
-- Search for the number first: search_memory with it, deep_history: true,
-  include_inactive: true, finds everything earlier sessions recorded.
+- Look the number up first: list_memory with tags: [proj-123] (scope: all
+  for a tracker key) gives every entry recorded under it, durable kinds
+  first; search_memory with the number, deep_history: true,
+  include_inactive: true, also finds replaced entries and ones that only
+  mention it.
 - Start the summary with the number in brackets: [PROJ-123] ...
 - Add the number as a tag (proj-123), and the component as another tag
   (billing, auth/session).
