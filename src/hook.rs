@@ -7,6 +7,10 @@ use crate::store::Card;
 use crate::tasks::{TaskId, TaskPatterns};
 use crate::time::parse_utc_ms;
 
+/// Entries printed per task number. `find` is asked for one more, so the
+/// output can say that the list is cut.
+pub const TASK_ENTRIES: usize = 5;
+
 /// Decides the UserPromptSubmit hook: for every task number `patterns` find
 /// in the prompt, `find(id, cwd)` returns its entries; the found ones are
 /// printed as context for the agent. Returns `None` when there is nothing to
@@ -33,7 +37,7 @@ pub fn prompt(
     let mut out = String::from("Munin has entries for task numbers in this prompt:\n");
     for (id, cards) in &found {
         let _ = writeln!(out, "{}:", id.tag);
-        for c in cards {
+        for c in cards.iter().take(TASK_ENTRIES) {
             let _ = write!(
                 out,
                 "  m#{} {} ({}), {}d",
@@ -43,6 +47,16 @@ pub fn prompt(
                 let _ = write!(out, " [{}]", c.status);
             }
             let _ = writeln!(out, ": {}", c.summary);
+            if !c.tags.is_empty() {
+                let _ = writeln!(out, "    tags: {}", c.tags.join(", "));
+            }
+        }
+        if cards.len() > TASK_ENTRIES {
+            let _ = writeln!(
+                out,
+                "  more entries exist: search_memory with {} and a higher limit lists them",
+                id.tag
+            );
         }
     }
     out.push_str("get_entry reads one in full.\n");
@@ -376,6 +390,29 @@ mod tests {
         assert!(
             !out.contains("abc-2"),
             "tasks without entries are left out: {out}"
+        );
+    }
+
+    #[test]
+    fn prompt_shows_tags_and_says_when_cut() {
+        let input = serde_json::json!({"prompt": "ABC-1"}).to_string();
+        let out = super::prompt(&input, &TaskPatterns::builtin(), |_, _| {
+            let mut cards: Vec<Card> = (1..=6)
+                .map(|i| card(i, &format!("[ABC-1] step {i}"), crate::Status::Active))
+                .collect();
+            cards[0].tags = vec!["abc-1".to_owned(), "progress".to_owned()];
+            cards
+        })
+        .unwrap();
+        assert!(
+            out.contains("[ABC-1] step 1\n    tags: abc-1, progress\n"),
+            "{out}"
+        );
+        assert!(out.contains("[ABC-1] step 5"), "{out}");
+        assert!(!out.contains("[ABC-1] step 6"), "{out}");
+        assert!(
+            out.contains("  more entries exist: search_memory with abc-1"),
+            "{out}"
         );
     }
 

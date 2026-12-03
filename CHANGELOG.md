@@ -8,6 +8,10 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Changed
+- `munin hook prompt` prints the tags of each entry and, when a task number
+  has more than five entries, a line saying so and how to list them
+
 ## [0.4.3] - 2026-12-03
 
 ### Added

@@ -117,8 +117,9 @@ once, never in a loop. `munin hook pre-compact` prints instructions for the
 compaction summary: list decisions, causes of bugs and measurements not yet
 in Munin, so the agent still has them after compaction. `munin hook prompt`
 finds task numbers in the prompt (see [Tasks](USAGE.md#tasks)) and adds
-their entries, history included, to the context; it adds nothing when the
-prompt has no task number or Munin has nothing on it.
+their entries, history included, to the context: up to five per number,
+with their tags, and a line saying so when there are more. It adds nothing
+when the prompt has no task number or Munin has nothing on it.
 
 If Claude Code's built-in memory is on, say in `~/.claude/CLAUDE.md` which
 memory holds what; otherwise the agent keeps writing where it is used to.

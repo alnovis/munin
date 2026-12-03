@@ -589,10 +589,14 @@ fn task_entries(store: &mut Store, id: &TaskId, cwd: &str) -> Vec<Card> {
         scope,
         include_inactive: true,
         deep_history: true,
-        limit: Some(5),
+        limit: Some(hook::TASK_ENTRIES + 1),
     };
     let cards = store.search(&query, now_ms()).unwrap_or_default();
-    let hits: Vec<i64> = cards.iter().map(|c| c.id).collect();
+    let hits: Vec<i64> = cards
+        .iter()
+        .take(hook::TASK_ENTRIES)
+        .map(|c| c.id)
+        .collect();
     log_read(
         store,
         ReadKind::Search,
