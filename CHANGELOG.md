@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
 ### Added
 - `append_memory` with `supersedes` answers with `inherited`, the fields
   taken from the replaced entry, and `munin add --supersedes` prints them,
