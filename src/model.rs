@@ -17,6 +17,7 @@ pub enum Kind {
     Bugfix,
     Note,
     Howto,
+    Fact,
 }
 
 impl Kind {
@@ -27,12 +28,23 @@ impl Kind {
             Kind::Bugfix => "bugfix",
             Kind::Note => "note",
             Kind::Howto => "howto",
+            Kind::Fact => "fact",
         }
     }
 
     /// Whether entries of this kind lose relevance with age.
     pub fn decays(self) -> bool {
         matches!(self, Kind::Bugfix | Kind::Note)
+    }
+
+    /// Place in listings: decisions, architecture and howtos first, then
+    /// facts, then the fading kinds.
+    pub fn rank(self) -> i64 {
+        match self {
+            Kind::Decision | Kind::Architecture | Kind::Howto => 0,
+            Kind::Fact => 1,
+            Kind::Bugfix | Kind::Note => 2,
+        }
     }
 }
 
@@ -46,9 +58,12 @@ impl FromStr for Kind {
             "bugfix" => Ok(Kind::Bugfix),
             "note" => Ok(Kind::Note),
             "howto" => Ok(Kind::Howto),
+            "fact" => Ok(Kind::Fact),
             _ => Err(Error::invalid(
                 "kind",
-                format!("got {s:?}, expected one of: decision, architecture, bugfix, note, howto"),
+                format!(
+                    "got {s:?}, expected one of: decision, architecture, bugfix, note, howto, fact"
+                ),
             )),
         }
     }

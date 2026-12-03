@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use rusqlite::named_params;
 
 use super::search::{LOG_SCOPE_FILTER, MS_PER_DAY, SCOPE_FILTER, Scope, check_limit};
-use super::stat::{FADING_BELOW, STAT_WEEKS, TagCount};
+use super::stat::{FACT_CONFIRMED_DAYS, FADING_BELOW, STAT_WEEKS, TagCount};
 use super::{Store, owner_from_columns};
 use crate::error::Result;
 use crate::model::{Kind, Owner};
@@ -24,6 +24,8 @@ pub struct Review {
     pub duplicates: Section<Duplicate>,
     /// Oldest first.
     pub fading: Section<ReviewEntry>,
+    /// Active facts older than `FACT_CONFIRMED_DAYS`, oldest first.
+    pub unconfirmed_facts: Section<ReviewEntry>,
     pub similar_tags: Section<SimilarTags>,
     /// In tag order.
     pub single_use_tags: Section<SingleUseTag>,
@@ -142,6 +144,26 @@ impl Store {
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
+        let sql = format!(
+            "SELECT {columns} FROM entries e
+             WHERE e.status = 'active' AND e.kind = 'fact' AND e.created_at < :before
+               AND ({SCOPE_FILTER})
+             ORDER BY e.created_at, e.id"
+        );
+        let unconfirmed_facts = self
+            .conn
+            .prepare(&sql)?
+            .query_map(
+                named_params! {
+                    ":before": now_ms - FACT_CONFIRMED_DAYS * MS_PER_DAY,
+                    ":scope": scope,
+                    ":project": project,
+                    ":group": group,
+                },
+                entry,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
         let tags = self.tag_counts(scope, project.as_deref(), group.as_deref())?;
         let similar_tags = section(similar_tags(&tags), limit);
 
@@ -244,6 +266,7 @@ impl Store {
         Ok(Review {
             duplicates,
             fading: section(fading, limit),
+            unconfirmed_facts: section(unconfirmed_facts, limit),
             similar_tags,
             single_use_tags: section(single_use_tags, limit),
             untagged: section(untagged, limit),

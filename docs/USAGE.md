@@ -30,10 +30,28 @@ optional Markdown `body`, up to 6 tags and a kind.
 | `bugfix` | a problem, its cause and the fix | yes, half its weight every 30 days |
 | `note` | anything else | yes, half its weight every 30 days |
 | `howto` | steps to do something again: commands in order, `<placeholders>` for what changes | no |
+| `fact` | how a system, data or a tool behaves as observed: limits, quirks, versions in use, measured numbers | no; `munin review` lists facts not confirmed for 90 days |
 
 Every entry belongs to a project, or to a group of projects (see
 [Groups](#groups)). The content of an entry never changes after it is
 written.
+
+### Facts
+
+A `fact` keeps what was observed rather than decided: a library quirk, the
+version a host runs, a measured throughput. Such a fact goes stale without
+anyone deciding anything, when the data grows or a version changes, so it
+gets its own entry with where and when it was observed, and a decision or
+architecture entry refers to it as `m#<id>` instead of carrying the number
+itself. Checking a fact again means recording the result with
+`--supersedes`, even when it matches; `munin review` lists the facts nobody
+has confirmed for 90 days.
+
+```bash
+munin add --kind fact --tag sqlite --tag measurement \
+  --summary "WAL checkpoint of a 2 GB database takes 40 ms on the bench host" \
+  --body "Measured 2026-11-30 on the bench host, SQLite 3.47, NVMe disk."
+```
 
 ### How-tos
 
@@ -99,8 +117,8 @@ The default is `group` when the current project belongs to a group, and
 
 Without a query, `munin list` shows every entry in scope, newest first.
 Agents get the same over MCP as `list_memory`, ordered for a limit instead:
-`decision`, `architecture` and `howto` first, then `bugfix` and `note`, each
-newest first. Its limit is 1 to 200, 50 by default, and `total` tells how
+`decision`, `architecture` and `howto` first, then `fact`, then `bugfix` and
+`note`, each newest first. Its limit is 1 to 200, 50 by default, and `total` tells how
 many entries matched before the limit. Both take tags to keep only entries
 that carry all of them (`--tag`, repeated; `tags` over MCP), such as every
 entry of one task.
@@ -151,7 +169,7 @@ take the scope flags of search.
 
 `munin stat` shows what memory holds and how it grows: entries by status and
 kind, how many `bugfix` and `note` entries are fading (older than one
-half-life), entries recorded in each of the last 8 weeks, and tag use. With
+half-life), how many facts nobody has confirmed for 90 days, entries recorded in each of the last 8 weeks, and tag use. With
 `--scope all` or a group it adds a line per project and group. A week with
 no entries after a change to the agent setup is the first sign that agents
 stopped recording.
@@ -183,7 +201,8 @@ upgrade to 0.4 (`since <date>`): older sessions lack what they need.
 | Section | What to do |
 |---------|------------|
 | Possible duplicates: summaries sharing 60% of their words | retract the newer one; the command is printed |
-| Fading entries | if one holds a lasting decision, record it again as `decision` with `--supersedes` |
+| Fading entries | if one still holds, record it again with `--supersedes`: as `decision` for a choice, as `fact` for how a system, data or a tool behaves |
+| Facts not confirmed for 90 days | check each again and record the result as `fact` with `--supersedes`, or retract it |
 | Similar tags (`relay` and `relays`) | prefer the more used one from now on |
 | Single-use tags, entries without tags | nothing to run; a sign that agents do not reuse the tag vocabulary |
 | Searches that found nothing, most frequent first | record what is missing, or add the words agents search with as tags |

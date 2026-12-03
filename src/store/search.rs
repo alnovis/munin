@@ -114,11 +114,12 @@ pub struct KindCounts {
     pub bugfix: i64,
     pub note: i64,
     pub howto: i64,
+    pub fact: i64,
 }
 
 impl KindCounts {
     pub fn total(&self) -> i64 {
-        self.decision + self.architecture + self.bugfix + self.note + self.howto
+        self.decision + self.architecture + self.bugfix + self.note + self.howto + self.fact
     }
 }
 
@@ -375,13 +376,14 @@ impl Store {
         Ok(listed)
     }
 
-    /// Like `list`, but durable kinds come first, so a limit cuts fading
-    /// entries before them, and the number of all matches is reported.
+    /// Like `list`, but in `Kind::rank` order: decisions, architecture and
+    /// howtos, then facts, then fading kinds, so a limit cuts fading entries
+    /// first; the number of all matches is reported.
     pub fn overview(&self, query: &ListQuery, now_ms: i64) -> Result<Overview> {
         let limit = check_limit(query.limit, DEFAULT_OVERVIEW_LIMIT, MAX_OVERVIEW_LIMIT)?;
         let (entries, total) = self.listed(
             query,
-            "munin_decays(e.kind), e.created_at DESC, e.id DESC",
+            "munin_kind_rank(e.kind), e.created_at DESC, e.id DESC",
             i64::try_from(limit).unwrap_or(i64::MAX),
             now_ms,
         )?;
@@ -491,6 +493,7 @@ impl Store {
                 Kind::Bugfix => active.bugfix = n,
                 Kind::Note => active.note = n,
                 Kind::Howto => active.howto = n,
+                Kind::Fact => active.fact = n,
             }
         }
         Ok(active)
@@ -554,10 +557,10 @@ pub(super) fn register_functions(conn: &Connection, options: Options) -> Result<
         },
     )?;
     conn.create_scalar_function(
-        "munin_decays",
+        "munin_kind_rank",
         1,
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-        |ctx| Ok(ctx.get::<Kind>(0)?.decays()),
+        |ctx| Ok(ctx.get::<Kind>(0)?.rank()),
     )?;
     Ok(())
 }

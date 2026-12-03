@@ -1,7 +1,7 @@
 /// Forward-only migrations; migration `i` brings the schema to version `i + 1`.
 /// Never edit a migration that has been released: append a new one.
 /// They run with foreign keys off, so a migration may rebuild a table.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5];
 
 const V1: &str = r#"
 CREATE TABLE groups (
@@ -262,6 +262,60 @@ BEGIN
 END;
 "#;
 
+// Kind `fact`. Rebuilt like V2: ids, the AUTOINCREMENT counter, indexes and
+// triggers carry over.
+const V5: &str = r#"
+CREATE TABLE entries_v5 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project TEXT,
+    group_name TEXT REFERENCES groups(name),
+    kind TEXT NOT NULL
+        CHECK (kind IN ('decision', 'architecture', 'bugfix', 'note', 'howto', 'fact')),
+    summary TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    supersedes INTEGER UNIQUE REFERENCES entries(id),
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'superseded', 'retracted')),
+    CHECK ((project IS NULL) != (group_name IS NULL))
+) STRICT;
+
+INSERT INTO entries_v5 (id, project, group_name, kind, summary, body, created_at, supersedes, status)
+SELECT id, project, group_name, kind, summary, body, created_at, supersedes, status
+FROM entries ORDER BY id;
+
+UPDATE sqlite_sequence
+SET seq = (SELECT seq FROM sqlite_sequence WHERE name = 'entries')
+WHERE name = 'entries_v5';
+
+DROP TABLE entries;
+ALTER TABLE entries_v5 RENAME TO entries;
+
+CREATE INDEX entries_project ON entries(project);
+CREATE INDEX entries_group ON entries(group_name);
+
+CREATE TRIGGER entries_no_delete BEFORE DELETE ON entries
+BEGIN
+    SELECT RAISE(ABORT, 'entries are never deleted');
+END;
+
+CREATE TRIGGER entries_immutable
+BEFORE UPDATE OF id, project, group_name, kind, summary, body, created_at, supersedes
+ON entries
+BEGIN
+    SELECT RAISE(ABORT, 'entry content is immutable');
+END;
+
+CREATE TRIGGER entries_status_forward
+BEFORE UPDATE OF status ON entries
+WHEN OLD.status != 'active' OR NEW.status = 'active'
+BEGIN
+    SELECT RAISE(ABORT, 'entry status only moves away from active');
+END;
+
+INSERT INTO schema_migrations VALUES (5, CAST(unixepoch('subsec') * 1000 AS INTEGER));
+"#;
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -451,7 +505,7 @@ mod tests {
         drop(conn);
 
         let store = Store::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 4);
+        assert_eq!(store.schema_version().unwrap(), CURRENT);
         let saved = copies(dir.path());
         assert_eq!(saved.len(), 1, "{saved:?}");
         assert!(saved[0].to_string_lossy().contains(".schema-3-"));
@@ -487,6 +541,80 @@ mod tests {
             .execute("UPDATE schema_migrations SET at = 0", [])
             .unwrap_err();
         assert!(err.to_string().contains("append-only"), "{err}");
+    }
+
+    // Check the upgrade every 0.4.x user makes: a schema 4 database gets a
+    // copy, keeps its entries, tags, usage log and id counter, still guards
+    // entries, and takes kind fact.
+    #[test]
+    fn v5_adds_kind_fact() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("munin.db");
+        v1_database(&path);
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        migrate_with(&mut conn, None, &MIGRATIONS[..4]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO reads (id, source, tool, query, results, at)
+                 VALUES (1, 'mcp', 'search', 'wal', 1, 6);
+             INSERT INTO read_hits VALUES (1, 2, 1);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), CURRENT);
+        let saved = copies(dir.path());
+        assert_eq!(saved.len(), 1, "{saved:?}");
+        assert!(saved[0].to_string_lossy().contains(".schema-4-"));
+        assert_eq!(version_and_entries(&saved[0]), (4, 3));
+
+        let new = store.get(2).unwrap();
+        assert_eq!(new.supersedes, Some(1));
+        assert_eq!(new.tags, vec!["sqlite", "wal"]);
+        assert_eq!(store.get(1).unwrap().superseded_by, Some(2));
+        let hits: i64 = store
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM read_hits WHERE entry_id = 2",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(hits, 1, "the usage log still points at the entry");
+        for sql in [
+            "DELETE FROM entries WHERE id = 1",
+            "UPDATE entries SET kind = 'fact' WHERE id = 2",
+            "UPDATE entries SET status = 'active' WHERE id = 1",
+        ] {
+            assert!(store.conn.execute(sql, []).is_err(), "{sql}");
+        }
+        let migrated: i64 = store
+            .conn
+            .query_row(
+                "SELECT at FROM schema_migrations WHERE version = 5",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(migrated > T0, "the migration time is now: {migrated}");
+
+        let id = store
+            .append(
+                &NewEntry {
+                    project: "scry".to_owned(),
+                    group: None,
+                    kind: Kind::Fact,
+                    summary: "WAL checkpoint takes 40 ms on the bench".to_owned(),
+                    body: String::new(),
+                    tags: Vec::new(),
+                    supersedes: None,
+                },
+                T0 + 4,
+            )
+            .unwrap();
+        assert_eq!(id, 4, "ids continue after the copied rows");
+        assert_eq!(store.get(id).unwrap().kind, Kind::Fact);
     }
 
     // Check that a session gains client, first_call_at and ended_at once

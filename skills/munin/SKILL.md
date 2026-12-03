@@ -39,10 +39,14 @@ EOF
 - `--kind`: `decision` (a choice that holds until replaced),
   `architecture` (how the system is built), `bugfix` (problem, cause, fix),
   `note` (anything else), `howto` (steps to do something again: commands in
-  order, `<placeholders>` for what changes each time). `decision`,
-  `architecture` and `howto` never fade; `bugfix` and `note` fade over about
-  a month. Steps the user had to explain, or that took several tries to get
-  right, go in as a `howto`.
+  order, `<placeholders>` for what changes each time), `fact` (how a system,
+  data or a tool behaves as observed: limits, quirks, versions in use,
+  measured numbers). `decision`, `architecture`, `howto` and `fact` never
+  fade; `bugfix` and `note` fade over about a month. Steps the user had to
+  explain, or that took several tries to get right, go in as a `howto`.
+  Keep versions, addresses, measured numbers and library quirks out of
+  `decision` and `architecture` entries: record each as a `fact` and refer
+  to it as m#<id>, so it can be confirmed or replaced on its own.
 - `--summary`: one line, at most 200 characters.
 - `--tag`: at most 6.
 - `--group <name>` instead of the project, when a decision spans the
@@ -70,9 +74,9 @@ munin add --kind decision --summary "<new>" --supersedes <old-id>
 munin retract <id> --reason "<why it is wrong>"
 ```
 
-Entries are never edited or deleted. A measurement is outdated once it is
-taken again: record the new numbers with `--supersedes` on the old entry,
-even when they match.
+Entries are never edited or deleted. A fact or a measurement is outdated
+once it is checked again: record the result with `--supersedes` on the old
+entry, even when it matches.
 
 Refer to an entry in text as m#387, as Munin prints it: a bare #387 reads as
 a GitHub issue. Commands take 387, #387 or m#387.

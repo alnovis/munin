@@ -63,7 +63,7 @@ enum Command {
     },
     /// Record a new entry
     Add {
-        /// decision, architecture, bugfix, note or howto
+        /// decision, architecture, bugfix, note, howto or fact
         #[arg(long)]
         kind: Kind,
         /// One line, at most 200 characters
@@ -113,7 +113,7 @@ enum Command {
         /// Current project [env: MUNIN_PROJECT] [default: git root or directory name]
         #[arg(long)]
         project: Option<String>,
-        /// Only entries of this kind: decision, architecture, bugfix, note or howto
+        /// Only entries of this kind: decision, architecture, bugfix, note, howto or fact
         #[arg(long)]
         kind: Option<Kind>,
         /// Only entries with this tag; repeat to require several

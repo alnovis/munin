@@ -8,15 +8,33 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- Kind `fact`: how a system, data or a tool behaves as observed -- limits,
+  quirks, versions in use, measured numbers. It does not fade with age;
+  instead `munin review` lists facts not confirmed for 90 days, and
+  `munin stat` counts them. A fact is confirmed by recording the result of
+  a new check with `--supersedes`
+- The instructions for agents ask to keep versions, addresses, measured
+  numbers and library quirks out of `decision` and `architecture` entries
+  and to record each as a `fact`, to say where and when a measurement was
+  taken, and to record a repeated check as a replacement of the old entry
+
 ### Changed
-- `architecture` is again described as how the system is built, and
-  `munin review` again advises re-recording a fading entry only as
-  `decision`: the 0.4.4 wording that added how systems behave and measured
-  limits mixed facts into `architecture`, where nothing shows them going
-  stale
-- The instructions for agents ask to say where and when a measurement was
-  taken, and to record a repeated measurement as a replacement of the old
-  entry, so outdated numbers do not stay in durable kinds
+- `architecture` is again described as how the system is built: the 0.4.4
+  wording that added how systems behave and measured limits mixed facts
+  into `architecture`, where nothing shows them going stale
+- `munin review` advises recording a fading entry that still holds again
+  as `decision` for a choice or as `fact` for how something behaves
+- `list_memory` and `munin hook prompt` list facts after decisions,
+  architecture and howtos and before bugfixes and notes, so a run of facts
+  does not push decisions out of a limit
+
+### Migration
+- Schema 5 rebuilds the `entries` table to allow kind `fact`; ids, links,
+  tags, events and the usage log are kept. Once 0.5 opens the database, 0.4
+  releases refuse it. Munin saves a copy of the schema 4 database next to it
+  first (`munin.db.schema-4-<time>.bak`); to go back to 0.4, see
+  docs/USAGE.md#backups
 
 ## [0.4.4] - 2026-12-03
 

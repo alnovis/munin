@@ -118,7 +118,7 @@ compaction summary: list decisions, causes of bugs and measurements not yet
 in Munin, so the agent still has them after compaction. `munin hook prompt`
 finds task numbers in the prompt (see [Tasks](USAGE.md#tasks)) and adds
 the active entries tagged with each to the context: up to five per number,
-decisions, architecture and howtos first, with their tags, and a line
+decisions, architecture and howtos first, then facts, with their tags, and a line
 saying how many more there are. It adds nothing when the prompt has no task
 number or Munin has nothing tagged with it.
 

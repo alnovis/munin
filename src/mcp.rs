@@ -50,6 +50,7 @@ pub enum KindParam {
     Bugfix,
     Note,
     Howto,
+    Fact,
 }
 
 impl From<KindParam> for Kind {
@@ -60,6 +61,7 @@ impl From<KindParam> for Kind {
             KindParam::Bugfix => Kind::Bugfix,
             KindParam::Note => Kind::Note,
             KindParam::Howto => Kind::Howto,
+            KindParam::Fact => Kind::Fact,
         }
     }
 }
@@ -132,7 +134,7 @@ pub struct EntryParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct AppendParams {
-    /// decision, architecture and howto never fade; bugfix and note fade over about a month.
+    /// decision, architecture, howto and fact never fade; bugfix and note fade over about a month.
     pub kind: KindParam,
     /// One line, at most 200 characters.
     pub summary: String,

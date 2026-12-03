@@ -57,7 +57,7 @@ Entry:
 | `id` | integer | Assigned on insert, never reused |
 | `project` | text, nullable | Normalized like a tag; `all` is reserved for the scope |
 | `group` | text, nullable | Name of an existing group |
-| `kind` | enum | `decision`, `architecture`, `bugfix`, `note`, `howto` |
+| `kind` | enum | `decision`, `architecture`, `bugfix`, `note`, `howto`, `fact` |
 | `summary` | text | One line, at most 200 characters |
 | `body` | text | Markdown, may be empty |
 | `tags` | set of text | 0-6 items, `[a-z0-9-_/@]`, lower case |
@@ -175,7 +175,7 @@ logged.
 - Status: only `active` entries by default; `include_inactive: true` returns
   superseded and retracted entries too, marked as such.
 - Score: `bm25_relevance x decay`, where decay is 1 for `decision`,
-  `architecture` and `howto`, and `0.5 ^ (age_days / half_life)` for `bugfix` and `note`
+  `architecture`, `howto` and `fact`, and `0.5 ^ (age_days / half_life)` for `bugfix` and `note`
   (half-life 30 days, configurable). `deep_history: true` sets decay to 1 for
   all kinds.
 - Ranking is computed over all matches before the limit is applied.
@@ -204,9 +204,10 @@ spans a group; the current project must belong to that group.
 replacing it. To replace an entry, append a new one with `supersedes`.
 `list_memory` shows what memory holds without a query, for an agent that has
 to load a project before it knows what to search for. Scope and status work
-as in section 4. Entries come in decay order: `decision`, `architecture` and
-`howto` first, then `bugfix` and `note`, each part newest first, so a limit
-cuts fading entries before durable ones. Limit: default 50, maximum 200.
+as in section 4. Entries come in three parts: `decision`, `architecture` and
+`howto` first, then `fact`, then `bugfix` and `note`, each part newest first,
+so a limit cuts fading entries before durable ones and a run of facts does
+not push decisions out. Limit: default 50, maximum 200.
 `tags` keeps only entries that carry every tag given, lower-cased and
 checked as on write. `total` counts every entry that matches; when it
 exceeds `returned`, narrow with `kind`, `tags` or `scope`. An entry carries the fields of a search card
@@ -302,6 +303,8 @@ Both share these definitions:
   entries by kind;
 - how many of the active `bugfix` and `note` entries are fading, and the
   half-life that is measured against;
+- how many of the active `fact` entries are not confirmed: recorded more
+  than 90 days ago and not replaced since;
 - entries recorded today (since 00:00 UTC) and in the last 7 days, any
   status;
 - entries recorded in each of the last 8 periods of 7 days, any status.
@@ -356,20 +359,25 @@ Both share these definitions:
 
 1. Possible duplicates, newest pair first, with the command that retracts
    the newer one: `munin retract <newer> --reason "duplicate of <older>"`.
-2. Fading entries, oldest first. One that holds a lasting decision should
-   be recorded again as `decision` with `--supersedes <id>`.
-3. Similar tags, with the use count of each, so the more used one can be
+2. Fading entries, oldest first. One that still holds should be recorded
+   again with `--supersedes <id>`: as `decision` for a choice, as `fact`
+   for how a system, data or a tool behaves.
+3. Facts not confirmed for 90 days, oldest first: active `fact` entries
+   recorded more than 90 days ago. A fact is confirmed by checking it again
+   and recording the result with `--supersedes <id>`, which also resets its
+   age; one that no longer holds is retracted.
+4. Similar tags, with the use count of each, so the more used one can be
    preferred from now on.
-4. Single-use tags and active entries without tags.
-5. Searches that found nothing in the last 8 weeks, most frequent query
+5. Single-use tags and active entries without tags.
+6. Searches that found nothing in the last 8 weeks, most frequent query
    first: what memory lacks, or words it is recorded under that agents do
    not use.
-6. Unused entries: active entries older than two half-lives (60 days by
+7. Unused entries: active entries older than two half-lives (60 days by
    default) that no search returned and no `get` read within that window.
    The section stays empty until the usage log is that old, so entries are
    not reported as unused only because logging started recently.
 
-Tags are immutable (section 3), so sections 3 and 4 report how well agents
+Tags are immutable (section 3), so sections 4 and 5 report how well agents
 keep the tag vocabulary rather than offer a fix; correcting one entry means
 superseding it. `munin review` exits 0 whatever it finds: it is a report,
 not a check.

@@ -70,7 +70,8 @@ fn counts_tags_and_durable_entries() {
             architecture: 1,
             bugfix: 1,
             note: 0,
-            howto: 0
+            howto: 0,
+            fact: 0
         }
     );
     let ids: Vec<i64> = brief.durable.iter().map(|e| e.id).collect();

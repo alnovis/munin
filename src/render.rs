@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use munin::store::{IDLE_CLOSE_MS, STAT_WEEKS};
+use munin::store::{FACT_CONFIRMED_DAYS, IDLE_CLOSE_MS, STAT_WEEKS};
 use munin::time::format_utc;
 use munin::{
     Brief, Card, ClientConversations, ClientShare, Entry, EventKind, Group, Listed, Review,
@@ -68,8 +68,8 @@ pub fn brief(brief: &Brief) -> String {
     let a = &brief.active;
     let _ = writeln!(
         out,
-        "Munin holds {total} active entries for {scope}: {} decision, {} architecture, {} bugfix, {} note, {} howto.",
-        a.decision, a.architecture, a.bugfix, a.note, a.howto
+        "Munin holds {total} active entries for {scope}: {} decision, {} architecture, {} bugfix, {} note, {} howto, {} fact.",
+        a.decision, a.architecture, a.bugfix, a.note, a.howto, a.fact
     );
     if !brief.tags.is_empty() {
         let _ = writeln!(out, "Tags in use: {}.", brief.tags.join(", "));
@@ -203,8 +203,8 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
     let k = &stat.kinds;
     let _ = writeln!(
         out,
-        "kinds     {} decision, {} architecture, {} howto, {} bugfix, {} note",
-        k.decision, k.architecture, k.howto, k.bugfix, k.note
+        "kinds     {} decision, {} architecture, {} howto, {} fact, {} bugfix, {} note",
+        k.decision, k.architecture, k.howto, k.fact, k.bugfix, k.note
     );
     let _ = writeln!(
         out,
@@ -216,6 +216,12 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
             "bugfix and note entries"
         ),
         stat.half_life_days
+    );
+    let _ = writeln!(
+        out,
+        "facts     {} of {} not confirmed for {FACT_CONFIRMED_DAYS} days",
+        stat.unconfirmed_facts,
+        count(stat.kinds.fact, "fact", "facts")
     );
     let _ = writeln!(
         out,
@@ -442,14 +448,29 @@ pub fn review(review: &Review, scope: &str) -> String {
     if f.total > 0 {
         let _ = writeln!(
             out,
-            "\nfading entries ({}): one that holds a lasting decision should be recorded \
-             again with --kind decision --supersedes <id>",
+            "\nfading entries ({}): one that still holds should be recorded again with \
+             --supersedes <id>, as --kind decision for a choice or --kind fact for how a \
+             system, data or a tool behaves",
             f.total
         );
         for e in &f.items {
             review_entry(&mut out, e, "  ");
         }
         more(&mut out, f);
+    }
+
+    let u = &review.unconfirmed_facts;
+    if u.total > 0 {
+        let _ = writeln!(
+            out,
+            "\nfacts not confirmed for {FACT_CONFIRMED_DAYS} days ({}): check each again and \
+             record the result with --kind fact --supersedes <id>, or retract it",
+            u.total
+        );
+        for e in &u.items {
+            review_entry(&mut out, e, "  ");
+        }
+        more(&mut out, u);
     }
 
     let s = &review.similar_tags;
@@ -653,10 +674,14 @@ mod tests {
             active: 180,
             superseded: 4,
             retracted: 1,
-            kinds: KindCounts::default(),
+            kinds: KindCounts {
+                fact: 12,
+                ..KindCounts::default()
+            },
             decaying: 10,
             fading: 2,
             half_life_days: 30.0,
+            unconfirmed_facts: 3,
             recorded_today: 5,
             weeks,
             tags_in_use: 7,
@@ -715,6 +740,7 @@ mod tests {
             "recorded  5 today, 12 in the last 7 days\n".to_owned(),
             "fading    2 of 10 bugfix and note entries older than one half-life (30 days)\n"
                 .to_owned(),
+            "facts     3 of 12 facts not confirmed for 90 days\n".to_owned(),
             "tags      7 in use, 2 used once, 1 active entry untagged\n".to_owned(),
             "recorded per 7 days (UTC), the last ending today, from the first entry\n".to_owned(),
             format!("  {} .. {}     3  ##########\n", day(42), day(48)),

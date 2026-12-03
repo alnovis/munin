@@ -224,6 +224,25 @@ fn overview_puts_durable_kinds_first_and_counts_all() {
 }
 
 #[test]
+fn overview_puts_facts_between_durable_and_fading_kinds() {
+    let mut store = Store::open_in_memory().unwrap();
+    let mut add = |kind: Kind, at: i64| {
+        store
+            .append(&entry("scry", kind, &format!("{kind} entry")), at)
+            .unwrap()
+    };
+    let note = add(Kind::Note, NOW);
+    let fact = add(Kind::Fact, NOW - DAY);
+    let bug = add(Kind::Bugfix, NOW - 2 * DAY);
+    let howto = add(Kind::Howto, NOW - 3 * DAY);
+    let decision = add(Kind::Decision, NOW - 4 * DAY);
+
+    let o = store.overview(&query("scry"), NOW).unwrap();
+    let order: Vec<i64> = o.entries.iter().map(|e| e.id).collect();
+    assert_eq!(order, vec![howto, decision, fact, note, bug]);
+}
+
+#[test]
 fn tags_filter_requires_every_tag() {
     let mut store = Store::open_in_memory().unwrap();
     let mut tagged = |summary: &str, tags: &[&str], at: i64| {

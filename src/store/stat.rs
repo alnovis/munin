@@ -8,6 +8,9 @@ use crate::time::day_start_ms;
 
 /// An active `bugfix` or `note` whose decay is below this is fading.
 pub const FADING_BELOW: f64 = 0.5;
+/// An active `fact` recorded longer ago than this is not confirmed: it was
+/// neither recorded again nor replaced since.
+pub const FACT_CONFIRMED_DAYS: i64 = 90;
 pub const STAT_WEEKS: usize = 8;
 pub const STAT_TOP_TAGS: usize = 5;
 pub const STAT_MOST_READ: usize = 5;
@@ -27,6 +30,8 @@ pub struct Stat {
     pub fading: i64,
     /// The half-life `fading` is measured against.
     pub half_life_days: f64,
+    /// Active `fact` entries older than `FACT_CONFIRMED_DAYS`.
+    pub unconfirmed_facts: i64,
     /// Entries recorded since 00:00 UTC today, any status.
     pub recorded_today: u64,
     /// Entries recorded in each of the last `STAT_WEEKS` periods of 7 days,
@@ -207,6 +212,22 @@ impl Store {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
 
+        let sql = format!(
+            "SELECT COUNT(*) FROM entries e
+             WHERE e.status = 'active' AND e.kind = 'fact' AND e.created_at < :before
+               AND ({SCOPE_FILTER})"
+        );
+        let unconfirmed_facts = self.conn.query_row(
+            &sql,
+            named_params! {
+                ":before": now_ms - FACT_CONFIRMED_DAYS * MS_PER_DAY,
+                ":scope": scope,
+                ":project": project,
+                ":group": group,
+            },
+            |row| row.get(0),
+        )?;
+
         let week = 7 * MS_PER_DAY;
         let today = day_start_ms(now_ms);
         let first = today + MS_PER_DAY - STAT_WEEKS as i64 * week;
@@ -285,6 +306,7 @@ impl Store {
             decaying,
             fading,
             half_life_days: self.half_life_days,
+            unconfirmed_facts,
             recorded_today,
             weeks,
             tags_in_use: tags.len() as i64,

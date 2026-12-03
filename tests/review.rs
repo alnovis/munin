@@ -26,6 +26,42 @@ fn empty_project() {
     assert_eq!(review.untagged.total, 0);
 }
 
+// Check that a fact counts as unconfirmed once it is older than 90 days, that
+// recording it again with supersedes confirms it, and that other kinds and
+// other projects stay out of the section and of the stat line.
+#[test]
+fn facts_not_confirmed_for_90_days() {
+    let mut store = Store::open_in_memory().unwrap();
+    let mut add = |project: &str, kind: Kind, summary: &str, age_days: i64| {
+        store
+            .append(&entry(project, kind, summary, &[]), NOW - age_days * DAY)
+            .unwrap()
+    };
+    let oldest = add("scry", Kind::Fact, "bench reads 400 MB/s", 200);
+    let old = add("scry", Kind::Fact, "wal checkpoint takes 40 ms", 120);
+    add("scry", Kind::Fact, "index build takes 3 s", 89);
+    add("scry", Kind::Decision, "use wal", 300);
+    add("other", Kind::Fact, "other bench", 300);
+    let confirmed = NewEntry {
+        supersedes: Some(oldest),
+        ..entry("scry", Kind::Fact, "bench reads 410 MB/s", &[])
+    };
+    store.append(&confirmed, NOW - 10 * DAY).unwrap();
+
+    let review = store.review(Some("scry"), None, None, NOW).unwrap();
+    let ids: Vec<i64> = review
+        .unconfirmed_facts
+        .items
+        .iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(ids, vec![old], "the replaced fact counts from its new date");
+    assert_eq!(review.unconfirmed_facts.items[0].age_days, 120);
+
+    let stat = store.stat(Some("scry"), None, NOW).unwrap();
+    assert_eq!((stat.kinds.fact, stat.unconfirmed_facts), (3, 1));
+}
+
 // Check every section on one project: inactive entries and other projects
 // stay out, and each section keeps its order.
 #[test]

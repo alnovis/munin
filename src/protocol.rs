@@ -24,10 +24,16 @@ AFTER a milestone, a fix, or a decision, call append_memory:
         note          anything else worth knowing next time
         howto         steps to do something again: commands, in order,
                       with <placeholders> for what changes each time
-  decision, architecture and howto never fade; bugfix and note fade over
-  about a month.
+        fact          how a system, data or a tool behaves as observed:
+                      limits, quirks, versions in use, measured numbers
+  decision, architecture, howto and fact never fade; bugfix and note fade
+  over about a month.
   Steps the user had to explain, or that took several tries to get right,
   go in as a howto.
+  A fact goes stale when the environment changes, without anyone deciding
+  anything: keep versions, addresses, measured numbers and library quirks
+  out of decision and architecture entries, record each as a fact and
+  refer to it as m#<id>.
 - summary: one line a future reader can judge relevance by.
 - body: context, what was tried, why this choice. Exact names, paths and
   commands beat paraphrase. For a measurement, say where and when it was
@@ -53,9 +59,9 @@ are listed at session start):
     Implementation: what changed and where (files, functions, commits)
 
 WHEN an entry turns out outdated, append the replacement with
-supersedes: <old id>. A measurement is outdated once it is taken again:
-record the new numbers with supersedes on the old entry, even when they
-match. When an entry is simply wrong, call retract_memory with
+supersedes: <old id>. A fact or a measurement is outdated once it is
+checked again: record the result with supersedes on the old entry, even
+when it matches. When an entry is simply wrong, call retract_memory with
 the reason. Entries are never edited or deleted.
 
 Refer to an entry in text as m#387, as Munin prints it: a bare #387 reads as
