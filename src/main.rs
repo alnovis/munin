@@ -403,7 +403,7 @@ fn run(cli: Cli) -> CliResult<()> {
                 (None, Some(path)) => Some(read_body(&path)?),
                 (None, None) => None,
             };
-            let new = store.complete(Draft {
+            let (new, inherited) = store.complete(Draft {
                 project: current_project(project.as_deref())?,
                 group,
                 kind,
@@ -415,8 +415,17 @@ fn run(cli: Cli) -> CliResult<()> {
                 supersedes,
             })?;
             let id = store.append(&new, now_ms())?;
-            emit(json, &Recorded::from(store.get(id)?), |e| {
-                format!("added m#{}\n", e.id)
+            let recorded = Recorded {
+                inherited,
+                ..Recorded::from(store.get(id)?)
+            };
+            emit(json, &recorded, |e| match e.supersedes {
+                Some(old) if !e.inherited.is_empty() => format!(
+                    "added m#{}, kept from m#{old}: {}\n",
+                    e.id,
+                    e.inherited.join(", ")
+                ),
+                _ => format!("added m#{}\n", e.id),
             })
         }
         Command::Retract { id, reason } => {

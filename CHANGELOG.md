@@ -8,6 +8,18 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- `append_memory` with `supersedes` answers with `inherited`, the fields
+  taken from the replaced entry, and `munin add --supersedes` prints them,
+  so a summary kept next to a new body is visible
+
+### Changed
+- A replacement that is a `fact` needs its own `summary`: the summary
+  states the fact, so a re-check states it again instead of keeping the
+  old value. `append_memory` and `munin add` reject it without one. This
+  makes a parameter required in a case that worked before, so it is a
+  breaking change
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

@@ -124,9 +124,10 @@ impl Store {
     }
 
     /// Turns a draft into a new entry: with `supersedes`, fields the draft
-    /// leaves out come from the replaced entry; without it, `kind` and
-    /// `summary` must be given.
-    pub fn complete(&self, draft: Draft) -> Result<NewEntry> {
+    /// leaves out come from the replaced entry, except the summary of a fact;
+    /// without it, `kind` and `summary` must be given. Also returns the names
+    /// of the fields taken from the replaced entry.
+    pub fn complete(&self, draft: Draft) -> Result<(NewEntry, Vec<&'static str>)> {
         let old = draft.supersedes.map(|id| self.get(id)).transpose()?;
         let required = |field: &'static str| {
             Error::invalid(
@@ -134,25 +135,46 @@ impl Store {
                 "required unless supersedes names the entry it replaces",
             )
         };
+        let mut inherited = Vec::new();
         let kind = match (draft.kind, &old) {
             (Some(kind), _) => kind,
-            (None, Some(old)) => old.kind,
+            (None, Some(old)) => {
+                inherited.push("kind");
+                old.kind
+            }
             (None, None) => return Err(required("kind")),
         };
         let summary = match (draft.summary, &old) {
             (Some(summary), _) => summary,
-            (None, Some(old)) => old.summary.clone(),
+            (None, Some(_)) if kind == Kind::Fact => {
+                return Err(Error::invalid(
+                    "summary",
+                    "required for a fact: the summary states the fact, so a re-check states it again",
+                ));
+            }
+            (None, Some(old)) => {
+                inherited.push("summary");
+                old.summary.clone()
+            }
             (None, None) => return Err(required("summary")),
         };
-        let body = draft
-            .body
-            .or_else(|| old.as_ref().map(|old| old.body.clone()))
-            .unwrap_or_default();
-        let tags = draft
-            .tags
-            .or_else(|| old.map(|old| old.tags))
-            .unwrap_or_default();
-        Ok(NewEntry {
+        let body = match (draft.body, &old) {
+            (Some(body), _) => body,
+            (None, Some(old)) => {
+                inherited.push("body");
+                old.body.clone()
+            }
+            (None, None) => String::new(),
+        };
+        let tags = match (draft.tags, old) {
+            (Some(tags), _) => tags,
+            (None, Some(old)) => {
+                inherited.push("tags");
+                old.tags
+            }
+            (None, None) => Vec::new(),
+        };
+        let new = NewEntry {
             project: draft.project,
             group: draft.group,
             kind,
@@ -160,7 +182,8 @@ impl Store {
             body,
             tags,
             supersedes: draft.supersedes,
-        })
+        };
+        Ok((new, inherited))
     }
 
     /// Validates and records a new entry, and marks the entry it supersedes,

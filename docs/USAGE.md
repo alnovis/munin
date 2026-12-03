@@ -132,7 +132,10 @@ Knowledge changes, but Munin never edits an entry:
   `--supersedes <id>` (`supersedes` in `append_memory`). The old entry becomes
   `superseded` and points to the new one; the new one points back. Kind,
   summary, body and tags left out are taken from the old entry, so
-  `munin add --supersedes 12 --kind fact` changes only the kind.
+  `munin add --supersedes 12 --kind decision` changes only the kind; the
+  answer names the fields it kept (`inherited` in JSON). A fact is the
+  exception: its summary states the fact, so a replacement that is a fact
+  always gives `--summary`.
 - When an entry is **wrong**, retract it with a reason: `munin retract <id>
   --reason "..."` (`retract_memory`).
 

@@ -61,9 +61,10 @@ are listed at session start):
 
 WHEN an entry turns out outdated, append the replacement with
 supersedes: <old id>; kind, summary, body and tags left out are taken from
-the old entry, so pass only what changed. A fact or a measurement is
-outdated once it is checked again: record the result with supersedes on the
-old entry, even when it matches. When an entry is simply wrong, call
+the old entry, so pass only what changed, and the result lists them as
+inherited. A fact or a measurement is outdated once it is checked again:
+record the result with supersedes on the old entry, even when it matches; a
+fact always needs its summary, which states it as checked now. When an entry is simply wrong, call
 retract_memory with the reason. Entries are never edited or deleted.
 
 Refer to an entry in text as m#387, as Munin prints it: a bare #387 reads as

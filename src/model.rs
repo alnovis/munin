@@ -174,8 +174,9 @@ pub struct NewEntry {
 }
 
 /// A new entry with fields that may be left out. With `supersedes`, a field
-/// left `None` is taken from the replaced entry; without it, `kind` and
-/// `summary` are required and a missing body or tags are empty.
+/// left `None` is taken from the replaced entry, except the summary of a
+/// fact; without it, `kind` and `summary` are required and a missing body or
+/// tags are empty.
 #[derive(Debug, Clone)]
 pub struct Draft {
     /// The current project, already resolved by the caller.
@@ -201,6 +202,9 @@ pub struct Recorded {
     pub created_at: i64,
     pub status: Status,
     pub supersedes: Option<i64>,
+    /// Fields a replacement took from the replaced entry; left out when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inherited: Vec<&'static str>,
 }
 
 impl From<Entry> for Recorded {
@@ -214,6 +218,7 @@ impl From<Entry> for Recorded {
             created_at: entry.created_at,
             status: entry.status,
             supersedes: entry.supersedes,
+            inherited: Vec::new(),
         }
     }
 }

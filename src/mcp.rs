@@ -141,7 +141,8 @@ pub struct AppendParams {
     /// decision, architecture, howto and fact never fade; bugfix and note
     /// fade over about a month. Required unless supersedes is given.
     pub kind: Option<KindParam>,
-    /// One line, at most 200 characters. Required unless supersedes is given.
+    /// One line, at most 200 characters. Required unless supersedes is given,
+    /// and always for a fact: it states the fact.
     pub summary: Option<String>,
     /// Context, what was tried, why this choice.
     pub body: Option<String>,
@@ -307,7 +308,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Record a decision, architecture, fact, bug fix, note or how-to after finishing work. Use supersedes to replace an outdated entry; fields left out are taken from it. Returns the entry without its body.",
+        description = "Record a decision, architecture, fact, bug fix, note or how-to after finishing work. Use supersedes to replace an outdated entry; fields left out are taken from it, except the summary of a fact. Returns the entry without its body; inherited names the fields taken from the old entry.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -326,9 +327,12 @@ impl Server {
             supersedes: p.supersedes,
         };
         let mut store = self.store()?;
-        let new = store.complete(draft).map_err(message)?;
+        let (new, inherited) = store.complete(draft).map_err(message)?;
         let id = store.append(&new, now_ms()).map_err(message)?;
-        to_json(&Recorded::from(store.get(id).map_err(message)?))
+        to_json(&Recorded {
+            inherited,
+            ..Recorded::from(store.get(id).map_err(message)?)
+        })
     }
 
     #[tool(

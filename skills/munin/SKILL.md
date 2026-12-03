@@ -71,7 +71,7 @@ EOF
 
 ```bash
 munin add --kind decision --summary "<new>" --supersedes <old-id>
-munin add --supersedes <old-id> --kind fact   # fields left out are taken from the old entry
+munin add --supersedes <old-id> --summary "<the fact as checked now>" --body "<where and when>"   # fields left out are taken from the old entry; a fact always needs --summary
 munin retract <id> --reason "<why it is wrong>"
 ```
 

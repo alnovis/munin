@@ -193,7 +193,7 @@ and `superseded_by` (`null` unless superseded).
 | `list_memory` | `scope?`, `group?`, `project?`, `kind?`, `tags?`, `include_inactive?`, `limit?` | `total`, `returned` and the entries in scope, durable kinds first |
 | `list_groups` | `project?` | Groups the project belongs to, with their members |
 | `get_entry` | `id`, or `ids` (1 to 15) | Full entry plus `supersedes`, `superseded_by`, `events`; with `ids`, a list in the order given |
-| `append_memory` | `kind?`, `summary?`, `body?`, `tags?`, `supersedes?`, `project?` or `group?` | The new entry without `body`, `superseded_by` and `events` |
+| `append_memory` | `kind?`, `summary?`, `body?`, `tags?`, `supersedes?`, `project?` or `group?` | The new entry without `body`, `superseded_by` and `events`; `inherited` lists the fields taken from the replaced entry |
 | `retract_memory` | `id`, `reason` | The retracted entry without `body`, `superseded_by` and `events` |
 | `get_active_tags` | `project?`, `scope?`, `group?`, `limit?` | Tags of active entries in scope: uses in the last 60 days, then total uses (default 40, max 200) |
 
@@ -204,9 +204,13 @@ spans a group; the current project must belong to that group.
 replacing it. To replace an entry, append a new one with `supersedes`: of
 `kind`, `summary`, `body` and `tags`, the ones left out are taken from the
 replaced entry, so changing one field needs only that field; an empty `tags`
-list drops the tags. Without `supersedes`, `kind` and `summary` are
-required. `append_memory` and `retract_memory` answer without the body,
-which the caller already has.
+list drops the tags. The answer names the fields taken over in `inherited`,
+left out when there are none, so a summary that no longer matches a new body
+is visible. When the new entry is a `fact`, its own `kind` or the replaced
+one's, `summary` is required: the summary states the fact, and a re-check
+states it again. Without `supersedes`, `kind` and `summary` are required.
+`append_memory` and `retract_memory` answer without the body, which the
+caller already has.
 `list_memory` shows what memory holds without a query, for an agent that has
 to load a project before it knows what to search for. Scope and status work
 as in section 4. Entries come in three parts: `decision`, `architecture` and
@@ -240,7 +244,7 @@ munin serve                       # MCP server on stdio
 munin search <word>... [--scope project|group|all] [--group G] [--project P] [--inactive] [--deep] [--limit N]
 munin show <id>...                # entries (up to 15), chain, events
 munin add --kind K --summary S [--body B | --body-file F] [--tag T]... [--supersedes ID] [--project P] [--group G]
-                                  # with --supersedes, kind, summary, body and tags left out come from the replaced entry
+                                  # with --supersedes, kind, summary, body and tags left out come from the replaced entry (a fact needs --summary)
 munin retract <id> --reason R
 munin tags [--scope ...] [--group G] [--project P] [--limit N]
 munin list [--scope ...] [--group G] [--project P] [--kind K] [--tag T]... [--inactive] [--limit N]   # newest first, no query

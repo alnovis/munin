@@ -313,9 +313,10 @@ fn body_from_stdin() {
     assert_eq!(entry["body"], "line one\nline two");
 }
 
-// Check that --supersedes takes the fields left out from the replaced entry,
-// that a field given replaces its own, and that without --supersedes kind and
-// summary are still required.
+// Check that --supersedes takes the fields left out from the replaced entry
+// and names them, that a field given replaces its own, that a fact needs its
+// own summary, and that without --supersedes kind and summary are still
+// required.
 #[test]
 fn add_with_supersedes_keeps_fields_left_out() {
     let sb = Sandbox::new();
@@ -335,16 +336,34 @@ fn add_with_supersedes_keeps_fields_left_out() {
         "--supersedes",
         &old.to_string(),
         "--kind",
-        "fact",
+        "decision",
     ]))
     .unwrap();
-    assert_eq!(new["kind"], "fact");
+    assert_eq!(new["kind"], "decision");
     assert_eq!(new["summary"], "bench reads 400 MB/s");
     assert_eq!(new["tags"], json!(["bench"]));
     assert_eq!(new["supersedes"], old);
+    assert_eq!(new["inherited"], json!(["summary", "body", "tags"]));
     let id = new["id"].to_string();
     let entry: Value = serde_json::from_str(&sb.ok(&["--json", "show", &id])).unwrap();
     assert_eq!(entry["body"], "measured on the bench host");
+
+    let (code, err) = sb.fail(&["add", "--supersedes", &id, "--kind", "fact"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("summary") && err.contains("fact"), "{err}");
+    let text = sb.ok(&[
+        "add",
+        "--supersedes",
+        &id,
+        "--kind",
+        "fact",
+        "--summary",
+        "bench reads 410 MB/s",
+    ]);
+    assert!(
+        text.contains(&format!("kept from m#{id}: body, tags")),
+        "{text}"
+    );
 
     let (code, err) = sb.fail(&["add", "--kind", "note"]);
     assert_eq!(code, 1);

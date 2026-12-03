@@ -476,8 +476,9 @@ fn record_search_supersede_retract() {
 }
 
 // Check that append_memory and retract_memory answer without the body, that
-// a replacement takes the fields it leaves out from the replaced entry, and
-// that get_entry reads several entries with ids, in the order given.
+// a replacement takes the fields it leaves out from the replaced entry and
+// names them in inherited, that a fact needs its own summary, and that
+// get_entry reads several entries with ids, in the order given.
 #[test]
 fn replace_with_one_field_and_read_several() {
     let mut s = Session::start();
@@ -492,23 +493,36 @@ fn replace_with_one_field_and_read_several() {
     );
     assert!(first.get("body").is_none(), "{first}");
     assert!(first.get("events").is_none(), "{first}");
+    assert!(first.get("inherited").is_none(), "{first}");
     assert_eq!(first["summary"], "Bench reads 400 MB/s");
     let first_id = first["id"].as_i64().unwrap();
 
-    let second = s.ok(
+    let err = s.err(
         "append_memory",
         json!({ "supersedes": first_id, "kind": "fact" }),
     );
+    assert!(err.contains("summary") && err.contains("fact"), "{err}");
+    let second = s.ok(
+        "append_memory",
+        json!({ "supersedes": first_id, "kind": "fact", "summary": "Bench reads 410 MB/s" }),
+    );
     assert_eq!(second["kind"], "fact");
-    assert_eq!(second["summary"], "Bench reads 400 MB/s");
     assert_eq!(second["tags"], json!(["bench"]));
+    assert_eq!(second["inherited"], json!(["body", "tags"]));
     let second_id = second["id"].as_i64().unwrap();
 
+    let err = s.err(
+        "append_memory",
+        json!({ "supersedes": second_id, "body": "re-checked" }),
+    );
+    assert!(err.contains("summary"), "the old kind counts too: {err}");
     let third = s.ok(
         "append_memory",
-        json!({ "supersedes": second_id, "tags": [] }),
+        json!({ "supersedes": second_id, "kind": "note", "tags": [] }),
     );
+    assert_eq!(third["summary"], "Bench reads 410 MB/s");
     assert_eq!(third["tags"], json!([]), "an empty list drops the tags");
+    assert_eq!(third["inherited"], json!(["summary", "body"]));
     let third_id = third["id"].as_i64().unwrap();
 
     let both = s.ok("get_entry", json!({ "ids": [third_id, first_id] }));
