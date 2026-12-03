@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-03
+
 ### Added
 - `munin stat` shows how many active entries were read with `get` at
   least once in the last 8 weeks, out of all active entries in scope
