@@ -23,10 +23,10 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
   line with the number of days; the fading line names the half-life;
   shares of sessions that searched and of searches that found nothing are
   given as percentages; each usage line names its own window; sessions
-  closed by the idle rule read `closed after 30 min idle` instead of
-  `aborted`; the chart starts at the period of the first entry; past
-  10 owners the rest share one line; `most read` lines are cut to 80
-  characters
+  closed by the idle rule read `with no end recorded, idle 30+ min`
+  instead of `aborted`, since such a session may still be running; the
+  chart starts at the period of the first entry; past 10 owners the rest
+  share one line; `most read` lines are cut to 80 characters
 
 ### Fixed
 - `pin-project-lite` 0.2.19 replaces 0.2.18, which was yanked from crates.io

@@ -339,10 +339,10 @@ Both share these definitions:
     searched, also as a percentage. A session is closed when it has
     `ended_at`, or when more than 30 minutes have passed since its last
     activity, the latest of its start, its first call and its reads; one
-    closed without `ended_at` is counted and shown as closed after 30
-    minutes idle. A session still in use but idle that
-    long is closed only for that run, since `munin stat` works it out again
-    each time. A session shorter than 60 seconds with no `first_call_at` is
+    closed without `ended_at` is counted and shown as having no end
+    recorded, idle 30+ minutes: it may still be running. A session still
+    in use but idle that long is closed only for that run, since
+    `munin stat` works it out again each time. A session shorter than 60 seconds with no `first_call_at` is
     a probe, such as `claude mcp list` or `pi mcp list`, and is not
     counted.
   - Codex and OpenCode (per conversation): only the number of

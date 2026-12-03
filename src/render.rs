@@ -328,7 +328,7 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
         for (label, s) in &shares {
             let aborted = if s.aborted > 0 {
                 format!(
-                    ", {} closed after {} min idle",
+                    ", {} with no end recorded, idle {}+ min",
                     s.aborted,
                     IDLE_CLOSE_MS / 60_000
                 )
