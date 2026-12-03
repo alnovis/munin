@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
 ### Added
 - `get_entry` takes `ids` (1 to 15) to read several entries in one call,
   and `munin show` takes several ids
