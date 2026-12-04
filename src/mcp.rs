@@ -87,7 +87,9 @@ impl From<ScopeParam> for ScopeKind {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SearchParams {
-    /// Words to look for, OR-ed; wrap a phrase in double quotes.
+    /// Words to look for, OR-ed; wrap a phrase in double quotes. Whole words
+    /// match as written, without stemming: use the language and word forms
+    /// the entries are written in.
     pub query: String,
     /// project: this project only. group: this project, every project that
     /// shares a group with it, and those groups. all: everything. Default:

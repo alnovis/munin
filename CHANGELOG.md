@@ -8,6 +8,11 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Changed
+- The `query` description of `search_memory` says that words match as
+  written, without stemming, so agents search in the language and word
+  forms of the entries
+
 ## [0.7.0] - 2026-12-03
 
 ### Added
