@@ -8,6 +8,8 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-04
+
 ### Added
 - A pi extension, `integrations/pi/munin.ts`: puts Munin's instructions
   into pi's system prompt from the installed binary, adds the brief to the
