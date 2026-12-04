@@ -96,7 +96,7 @@ munin show <id>
 | Document | What it covers |
 |----------|----------------|
 | [Install](docs/INSTALL.md) | Release archives, building from source, upgrading |
-| [Connecting an agent](docs/CONNECTING.md) | Claude Code, Codex, Cursor, OpenCode and pi: connection, permissions, instructions, hooks |
+| [Connecting an agent](docs/CONNECTING.md) | Claude Code, Codex, Cursor, OpenCode, pi and Zed: connection, permissions, instructions, hooks |
 | [Usage](docs/USAGE.md) | Entries and kinds, search, superseding, groups, command line, configuration, backups |
 | [Specification](docs/SPEC.md) | Data model, ranking, tools and the decisions behind them |
 | [Development](docs/DEVELOPMENT.md) | Checks, branches, CI |

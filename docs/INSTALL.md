@@ -77,8 +77,8 @@ munin protocol
 
 ## Connecting an agent
 
-Claude Code, Codex, Cursor, OpenCode and pi each need their own setup to use
-Munin and not only reach it: see [CONNECTING.md](CONNECTING.md).
+Claude Code, Codex, Cursor, OpenCode, pi and Zed each need their own setup
+to use Munin and not only reach it: see [CONNECTING.md](CONNECTING.md).
 
 ## Upgrading
 

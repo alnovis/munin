@@ -17,6 +17,9 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 - An OpenCode 2 plugin, `integrations/opencode/munin.ts`: adds the brief to
   a session's instructions on its first prompt and entries for task
   numbers on every prompt
+- `docs/CONNECTING.md` covers Zed: its agent drops server instructions, so
+  they go into `~/.config/zed/AGENTS.md`; it has no hooks for the brief or
+  task entries
 
 ### Changed
 - The `query` description of `search_memory` says that words match as

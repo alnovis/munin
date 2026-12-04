@@ -13,6 +13,7 @@ start what memory holds, and records without being asked.
 - [Cursor](#cursor)
 - [OpenCode](#opencode)
 - [pi](#pi)
+- [Zed](#zed)
 - [Other clients](#other-clients)
 - [Which project an entry lands in](#which-project-an-entry-lands-in)
 - [Checking that it works](#checking-that-it-works)
@@ -46,18 +47,18 @@ Munin, and, where the client has hooks, run Munin's hook commands:
 
 ## At a glance
 
-| | Claude Code | Codex | Cursor | OpenCode | pi |
-|---|---|---|---|---|---|
-| Connects through | MCP | MCP | MCP | MCP | MCP or CLI |
-| Munin's instructions reach the model | yes | yes | not documented | yes | extension |
-| Server starts in the project directory | yes | yes | not documented | yes | yes |
-| Brief at session start | hook | hook | hook | plugin | extension |
-| Entries for task numbers in the prompt | hook | hook | no | plugin | extension |
-| Reminder to record | hook | no | no | no | no |
-| Unrecorded findings kept on compaction | hook | no | no | no | no |
+| | Claude Code | Codex | Cursor | OpenCode | pi | Zed |
+|---|---|---|---|---|---|---|
+| Connects through | MCP | MCP | MCP | MCP | MCP or CLI | MCP |
+| Munin's instructions reach the model | yes | yes | not documented | yes | extension | no, via `AGENTS.md` |
+| Server starts in the project directory | yes | yes | not documented | yes | yes | not documented |
+| Brief at session start | hook | hook | hook | plugin | extension | no |
+| Entries for task numbers in the prompt | hook | hook | no | plugin | extension | no |
+| Reminder to record | hook | no | no | no | no | no |
+| Unrecorded findings kept on compaction | hook | no | no | no | no | no |
 
 "No" means Munin ships nothing for it yet. Cursor, OpenCode and pi have hook
-or plugin APIs that could carry the rest; see their sections.
+or plugin APIs that could carry the rest; see their sections. Zed has none.
 
 ## Claude Code
 
@@ -384,6 +385,36 @@ the same instructions twice, once for tools and once for commands.
 The extension does not ask the agent to record before it stops, and does
 not keep findings on compaction: `munin hook stop` reads only Claude Code's
 transcript.
+
+## Zed
+
+In `~/.config/zed/settings.json`:
+
+```jsonc
+{
+  "context_servers": {
+    "munin": { "command": "/full/path/to/munin", "args": ["serve"], "env": {} }
+  }
+}
+```
+
+Zed's agent drops the instructions a server sends: its MCP client does not
+read them (checked in the Zed 1.30.2 sources). Put the output of
+`munin protocol` into `~/.config/zed/AGENTS.md`, which Zed adds to every
+thread, and re-run it after upgrading Munin:
+
+```bash
+munin protocol > ~/.config/zed/AGENTS.md
+```
+
+If that file holds instructions of your own, keep them and replace only the
+part that came from `munin protocol`.
+
+Zed has no hooks, and its extensions can only add servers, so nothing adds
+the brief or the entries for task numbers. A line in `AGENTS.md` such as
+"At the start of every thread, call list_memory before answering" asks for
+the brief's job, but the agent may skip it. Tool approval is set per tool
+under `agent.tool_permissions`, with MCP tools named `mcp:munin:<tool>`.
 
 ## Other clients
 
