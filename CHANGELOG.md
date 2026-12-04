@@ -8,6 +8,13 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- A pi extension, `integrations/pi/munin.ts`: puts Munin's instructions
+  into pi's system prompt from the installed binary, adds the brief to the
+  first prompt and entries for task numbers to every prompt. It replaces
+  the copy of `munin protocol` in `~/.pi/agent/AGENTS.md`, which went stale
+  on every upgrade
+
 ### Changed
 - The `query` description of `search_memory` says that words match as
   written, without stemming, so agents search in the language and word

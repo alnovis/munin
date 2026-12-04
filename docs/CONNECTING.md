@@ -49,10 +49,10 @@ Munin, and, where the client has hooks, run Munin's hook commands:
 | | Claude Code | Codex | Cursor | OpenCode | pi |
 |---|---|---|---|---|---|
 | Connects through | MCP | MCP | MCP | MCP | MCP or CLI |
-| Munin's instructions reach the model | yes | yes | not documented | yes | no, via `AGENTS.md` |
+| Munin's instructions reach the model | yes | yes | not documented | yes | extension |
 | Server starts in the project directory | yes | yes | not documented | yes | yes |
-| Brief at session start | hook | hook | hook | no | no |
-| Entries for task numbers in the prompt | hook | hook | no | no | no |
+| Brief at session start | hook | hook | hook | no | extension |
+| Entries for task numbers in the prompt | hook | hook | no | no | extension |
 | Reminder to record | hook | no | no | no | no |
 | Unrecorded findings kept on compaction | hook | no | no | no | no |
 
@@ -328,9 +328,28 @@ the `munin` entry to start it with the session (checked against
 pi-mcp-adapter 7.0.1), or remove the extension.
 
 pi does not pass server instructions on to a server whose tools are direct
-(in the other modes, only their first line). Put the output of
-`munin protocol` into `~/.pi/agent/AGENTS.md`, and re-run it after upgrading
-Munin.
+(in the other modes, only their first line). The extension
+[`integrations/pi/munin.ts`](../integrations/pi/munin.ts) does what Claude
+Code's hooks do:
+
+- puts the output of `munin protocol` into the system prompt as a `<munin>`
+  section, taken from the installed binary, so it follows upgrades;
+- adds `munin brief` to the first prompt of a session;
+- adds the entries for task numbers in each prompt (`munin hook prompt`).
+
+Link it into pi's extensions directory, so it follows the checkout:
+
+```bash
+mkdir -p ~/.pi/agent/extensions
+ln -s /path/to/munin/integrations/pi/munin.ts ~/.pi/agent/extensions/munin.ts
+```
+
+The agent sees what it adds; pi's screen does not show it. If `munin` is not
+on `PATH` or fails, the extension adds nothing and the session goes on. With
+the extension, remove a copy of `munin protocol` from
+`~/.pi/agent/AGENTS.md`, if an earlier setup put one there: the agent would
+get the instructions twice. The extension is for MCP only: its section tells
+the agent to call Munin's tools.
 
 Through the CLI instead, link the skill into pi's skills directory, so it
 follows the checkout:
@@ -342,15 +361,15 @@ ln -s /path/to/munin/skills/munin ~/.pi/agent/skills/munin
 
 pi lists each skill's name and description in the system prompt and reads
 the skill when a task matches. It runs shell commands without asking, so
-`munin` needs no allowlist. The release archives do not include the skill;
-take `skills/munin/SKILL.md` from the repository at the same tag.
+`munin` needs no allowlist. The release archives include neither the skill
+nor the extension; take them from the repository at the same tag.
 
 Use one of the two, not both: with MCP and the skill together the agent gets
 the same instructions twice, once for tools and once for commands.
 
-pi extensions (`~/.pi/agent/extensions/`, TypeScript) can run a command at
-session start and ask the agent to continue after it stops; Munin does not
-ship one.
+The extension does not ask the agent to record before it stops, and does
+not keep findings on compaction: `munin hook stop` reads only Claude Code's
+transcript.
 
 ## Other clients
 
