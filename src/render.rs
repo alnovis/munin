@@ -308,10 +308,14 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
         return out;
     }
     out.push_str("\nusage log\n");
-    if let Some(since) = usage.searched_since_ms
+    if let Some(since) = usage.looked_since_ms
         && any_client
     {
-        let _ = writeln!(out, "  searched   since {}, per client", date(since));
+        let _ = writeln!(
+            out,
+            "  looked     since {}, per client: search, list or get",
+            date(since)
+        );
         let shares: Vec<(String, &ClientShare)> = usage
             .shares
             .iter()
@@ -344,9 +348,9 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
             let _ = writeln!(
                 out,
                 "    {label:width$}  {} of {} ({}){aborted}",
-                s.searched,
+                s.looked,
                 count(s.sessions, "session", "sessions"),
-                percent(s.searched, s.sessions)
+                percent(s.looked, s.sessions)
             );
         }
         for (label, c) in &conversations {
@@ -354,9 +358,9 @@ pub fn stat(stat: &Stat, scope: &str, db_bytes: u64) -> String {
                 out,
                 "    {label:width$}  {}",
                 count(
-                    c.searched,
-                    "conversation with a search",
-                    "conversations with a search"
+                    c.looked,
+                    "conversation that looked",
+                    "conversations that looked"
                 )
             );
         }
@@ -693,24 +697,24 @@ mod tests {
             }],
             owners,
             usage: Usage {
-                searched_since_ms: Some(FIRST + 50 * DAY_MS),
+                looked_since_ms: Some(FIRST + 50 * DAY_MS),
                 shares: vec![
                     ClientShare {
                         client: "claude-code".to_owned(),
                         sessions: 17,
-                        searched: 8,
+                        looked: 8,
                         aborted: 1,
                     },
                     ClientShare {
                         client: "zed".to_owned(),
                         sessions: 6,
-                        searched: 2,
+                        looked: 2,
                         aborted: 0,
                     },
                 ],
                 conversations: vec![ClientConversations {
                     client: "codex".to_owned(),
-                    searched: 1,
+                    looked: 1,
                 }],
                 searches: 40,
                 empty_searches: 6,
@@ -747,12 +751,15 @@ mod tests {
             "  owner          active  newest\n".to_owned(),
             format!("  project p09        11  {}\n", day(50)),
             "  2 more owners      19\n".to_owned(),
-            format!("  searched   since {}, per client\n", day(50)),
+            format!(
+                "  looked     since {}, per client: search, list or get\n",
+                day(50)
+            ),
             "    Claude Code (per run)                 8 of 17 sessions (47%), \
              1 with no end recorded, idle 30+ min\n"
                 .to_owned(),
             "    zed (per server process, unverified)  2 of 6 sessions (33%)\n".to_owned(),
-            "    Codex (per conversation)              1 conversation with a search\n".to_owned(),
+            "    Codex (per conversation)              1 conversation that looked\n".to_owned(),
             "  searches   last 8 weeks: 40, 6 found nothing (15%)\n".to_owned(),
             "  read       last 8 weeks: 18 of 180 active entries with get (10%)\n".to_owned(),
             "    m#4     2x  short\n".to_owned(),

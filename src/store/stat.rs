@@ -60,12 +60,12 @@ pub const PROBE_MS: i64 = 60_000;
 pub struct Usage {
     /// Where `shares` and `conversations` start: the window, or the
     /// migration to schema 4 when that is later. `None` before schema 4.
-    pub searched_since_ms: Option<i64>,
-    /// How many closed sessions searched, for clients where a session is
-    /// visible without a tool call; most sessions first.
+    pub looked_since_ms: Option<i64>,
+    /// How many closed sessions looked into memory, for clients where a
+    /// session is visible without a tool call; most sessions first.
     pub shares: Vec<ClientShare>,
-    /// Conversations that searched, for clients that start a server only for
-    /// a tool call or keep one for every conversation.
+    /// Conversations that looked into memory, for clients that start a server
+    /// only for a tool call or keep one for every conversation.
     pub conversations: Vec<ClientConversations>,
     pub searches: i64,
     /// Searches that returned nothing.
@@ -82,8 +82,8 @@ pub struct ClientShare {
     pub client: String,
     /// Closed sessions, probes left out.
     pub sessions: i64,
-    /// Those with at least one search over MCP.
-    pub searched: i64,
+    /// Those that looked into memory over MCP at least once.
+    pub looked: i64,
     /// Those closed by being idle, without a recorded end.
     pub aborted: i64,
 }
@@ -91,13 +91,17 @@ pub struct ClientShare {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientConversations {
     pub client: String,
-    /// Distinct conversation ids with at least one search over MCP.
-    pub searched: i64,
+    /// Distinct conversation ids that looked into memory over MCP.
+    pub looked: i64,
 }
 
 /// Clients whose sessions are not a unit of their own: Codex starts a server
 /// at a conversation's first tool call, OpenCode keeps one for all of them.
 const BY_CONVERSATION: [&str; 2] = ["codex", "opencode"];
+
+/// Reads that mean the agent looked into memory: a search, a listing, or
+/// opening an entry. The brief and hooks run from the command line instead.
+const LOOKED_TOOLS: &str = "'search', 'list', 'get'";
 
 /// The client a session belongs to: its launcher, or else the name it
 /// reported over the protocol, the known ones read as launchers are named.
@@ -116,7 +120,7 @@ struct SessionRow {
     first_call_at: Option<i64>,
     ended_at: Option<i64>,
     last_read_at: Option<i64>,
-    searched: bool,
+    looked: bool,
 }
 
 impl SessionRow {
@@ -340,8 +344,8 @@ impl Store {
             [],
             |row| row.get(0),
         )?;
-        let searched_since_ms = migrated.map(|at| at.max(from_ms));
-        let (shares, conversations) = match searched_since_ms {
+        let looked_since_ms = migrated.map(|at| at.max(from_ms));
+        let (shares, conversations) = match looked_since_ms {
             Some(since) => {
                 let scoped = named_params! {
                     ":from": since,
@@ -396,7 +400,7 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?;
 
         Ok(Usage {
-            searched_since_ms,
+            looked_since_ms,
             shares,
             conversations,
             searches,
@@ -406,9 +410,9 @@ impl Store {
         })
     }
 
-    /// Closed sessions per client and how many searched, for the clients not
-    /// counted by conversation. The sessions table is aliased `r` so
-    /// LOG_SCOPE_FILTER applies to it.
+    /// Closed sessions per client and how many looked into memory, for the
+    /// clients not counted by conversation. The sessions table is aliased `r`
+    /// so LOG_SCOPE_FILTER applies to it.
     fn client_shares(
         &self,
         params: &[(&str, &dyn rusqlite::ToSql)],
@@ -418,7 +422,8 @@ impl Store {
             "SELECT r.launcher, r.client, r.started_at, r.first_call_at, r.ended_at,
                     (SELECT MAX(x.at) FROM reads x WHERE x.session_id = r.id),
                     EXISTS (SELECT 1 FROM reads x
-                            WHERE x.session_id = r.id AND x.tool = 'search' AND x.source = 'mcp')
+                            WHERE x.session_id = r.id AND x.tool IN ({LOOKED_TOOLS})
+                              AND x.source = 'mcp')
              FROM sessions r
              WHERE r.started_at >= :from AND ({LOG_SCOPE_FILTER})"
         );
@@ -434,7 +439,7 @@ impl Store {
                     first_call_at: row.get(3)?,
                     ended_at: row.get(4)?,
                     last_read_at: row.get(5)?,
-                    searched: row.get(6)?,
+                    looked: row.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -456,7 +461,7 @@ impl Store {
                     shares.push(ClientShare {
                         client: row.client.clone(),
                         sessions: 0,
-                        searched: 0,
+                        looked: 0,
                         aborted: 0,
                     });
                     shares.len() - 1
@@ -464,26 +469,28 @@ impl Store {
             };
             let share = &mut shares[at];
             share.sessions += 1;
-            share.searched += i64::from(row.searched);
+            share.looked += i64::from(row.looked);
             share.aborted += i64::from(aborted);
         }
         shares.sort_by(|a, b| b.sessions.cmp(&a.sessions).then(a.client.cmp(&b.client)));
         Ok(shares)
     }
 
-    /// Distinct conversations that searched over MCP, for the clients counted
-    /// by conversation.
+    /// Distinct conversations that looked into memory over MCP, for the
+    /// clients counted by conversation. A client with sessions in the window
+    /// is listed even when none of its conversations looked.
     fn client_conversations(
         &self,
         params: &[(&str, &dyn rusqlite::ToSql)],
     ) -> Result<Vec<ClientConversations>> {
         let sql = format!(
             "SELECT DISTINCT r.launcher, r.client, x.conversation
-             FROM reads x JOIN sessions r ON r.id = x.session_id
-             WHERE x.tool = 'search' AND x.source = 'mcp' AND x.conversation IS NOT NULL
-               AND r.started_at >= :from AND ({LOG_SCOPE_FILTER})"
+             FROM sessions r LEFT JOIN reads x
+               ON x.session_id = r.id AND x.tool IN ({LOOKED_TOOLS}) AND x.source = 'mcp'
+              AND x.conversation IS NOT NULL
+             WHERE r.started_at >= :from AND ({LOG_SCOPE_FILTER})"
         );
-        let found: Vec<(String, String)> = self
+        let found: Vec<(String, Option<String>)> = self
             .conn
             .prepare(&sql)?
             .query_map(params, |row| {
@@ -495,7 +502,7 @@ impl Store {
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let mut seen: Vec<(String, String)> = found
+        let mut seen: Vec<(String, Option<String>)> = found
             .into_iter()
             .filter(|(client, _)| BY_CONVERSATION.contains(&client.as_str()))
             .collect();
@@ -503,11 +510,14 @@ impl Store {
         seen.dedup();
         Ok(BY_CONVERSATION
             .iter()
+            .filter(|name| seen.iter().any(|(client, _)| client == *name))
             .map(|name| ClientConversations {
                 client: (*name).to_owned(),
-                searched: seen.iter().filter(|(client, _)| client == name).count() as i64,
+                looked: seen
+                    .iter()
+                    .filter(|(client, conversation)| client == name && conversation.is_some())
+                    .count() as i64,
             })
-            .filter(|c| c.searched > 0)
             .collect())
     }
 

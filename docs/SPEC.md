@@ -333,16 +333,17 @@ Both share these definitions:
   returned nothing, also as a share of all searches; how many active
   entries in scope were read with `get` at least once, out of all active
   entries in scope; the 5 entries read most often with `get`, each line cut
-  to 80 characters; and, per client, how often the agent searched.
+  to 80 characters; and, per client, how often the agent looked into
+  memory.
   Sessions are counted by the project they started in, searches and the
   most read entries by the current project of the call, and the entries
   read at least once by the project or group that owns them.
 
-  How often the agent searched counts only sessions written by schema 4 or
+  How often the agent looked counts only sessions written by schema 4 or
   later; older rows lack what it needs, so the line says
-  `since <date of the migration>`. A session searched when it has at least
-  one `search` read with source `mcp`; command-line reads, those of the
-  hooks included, never count. Each client gets its own line naming its
+  `since <date of the migration>`. A session looked when it has at least
+  one `search`, `list` or `get` read with source `mcp`; command-line reads,
+  those of the brief and the hooks included, never count. Each client gets its own line naming its
   unit; there is no figure across clients. A session belongs to the client
   in its `launcher`; when that is null, to the name it reported over the
   protocol, read as `claude-code` -> Claude Code, `codex-mcp-client` ->
@@ -350,7 +351,7 @@ Both share these definitions:
   to `unknown` when it reported none.
   - Claude Code (per run), pi (per conversation) and every other client
     (per server process, unverified): closed sessions and how many of them
-    searched, also as a percentage. A session is closed when it has
+    looked, also as a percentage. A session is closed when it has
     `ended_at`, or when more than 30 minutes have passed since its last
     activity, the latest of its start, its first call and its reads; one
     closed without `ended_at` is counted and shown as having no end
@@ -360,7 +361,8 @@ Both share these definitions:
     a probe, such as `claude mcp list` or `pi mcp list`, and is not
     counted.
   - Codex and OpenCode (per conversation): only the number of
-    conversations, by conversation id, that searched. A conversation that
+    conversations, by conversation id, that looked; 0 when the client had
+    sessions in the window but no conversation looked. A conversation that
     never calls Munin is not visible to it, so there is no share, and the
     probe rule does not apply.
 

@@ -182,23 +182,26 @@ stopped recording.
 
 It also shows the usage log for the same 8 weeks: searches that found
 nothing, the entries read most often, and, per client, how often the agent
-searched before it worked. Few searches means agents do not look first,
-whatever memory holds. What one unit is depends on the client:
+looked into memory: searched it, listed it or opened an entry. Little
+looking means agents do not check memory first, whatever it holds. What one
+unit is depends on the client:
 
 | Client | Unit | Shown as |
 |--------|------|----------|
-| Claude Code | one run of `claude`; `/clear` keeps it | searched in N of M sessions |
-| pi | one conversation | searched in N of M sessions |
-| Codex, OpenCode | one conversation | N conversations with a search |
-| any other | one run of `munin serve` (unverified) | searched in N of M sessions |
+| Claude Code | one run of `claude`; `/clear` keeps it | looked in N of M sessions |
+| pi | one conversation | looked in N of M sessions |
+| Codex, OpenCode | one conversation | N conversations that looked |
+| any other | one run of `munin serve` (unverified) | looked in N of M sessions |
 
 Codex starts Munin only when a conversation first calls it, and OpenCode
 keeps one server for every conversation, so a conversation that never
-searched is invisible to Munin: for them `stat` gives a count, not a share.
+looked is invisible to Munin: for them `stat` gives a count, not a share,
+and 0 when the client ran Munin but no conversation looked.
 A session counts once it has ended, or after 30 minutes without activity
 (then shown as aborted); one shorter than a minute without a tool call, such
-as `claude mcp list`, does not count. Only searches the agent made over MCP
-count, not those of hooks or the command line. The figures start with the
+as `claude mcp list`, does not count. Only what the agent called over MCP
+(`search_memory`, `list_memory`, `get_entry`) counts, not the brief or the
+hooks, which run from the command line. The figures start with the
 upgrade to 0.4 (`since <date>`): older sessions lack what they need.
 
 `munin review` lists what needs a look, up to `--limit` items per section

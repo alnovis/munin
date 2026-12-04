@@ -330,13 +330,13 @@ fn mcp_search(store: &mut Store, session: i64, conversation: Option<&str>, at: i
     store.record_read(&read, at).unwrap();
 }
 
-// Check how often the agent searched, per client: only closed sessions since
-// the migration count, probes and open sessions do not, an idle one counts as
-// aborted, command-line searches do not make a session searched, a session
+// Check how often the agent looked into memory, per client: only closed
+// sessions since the migration count, probes and open sessions do not, an
+// idle one counts as aborted, command-line searches do not count, a session
 // with no launcher goes by the name it reported (codex-mcp-client is Codex),
-// and Codex and OpenCode give only the conversations that searched.
+// and Codex and OpenCode give only the conversations that looked.
 #[test]
-fn searched_per_client() {
+fn looked_per_client() {
     const MIN: i64 = 60_000;
     let mut store = Store::open_in_memory().unwrap();
     let t0 = munin::time::now_ms();
@@ -381,7 +381,7 @@ fn searched_per_client() {
         .stat(Some("scry"), None, t0 + 120 * MIN)
         .unwrap()
         .usage;
-    let since = usage.searched_since_ms.unwrap();
+    let since = usage.looked_since_ms.unwrap();
     assert!(since <= t0 && since > t0 - DAY, "{since} vs {t0}");
     assert_eq!(
         usage.shares,
@@ -389,19 +389,19 @@ fn searched_per_client() {
             ClientShare {
                 client: "claude-code".to_owned(),
                 sessions: 2,
-                searched: 1,
+                looked: 1,
                 aborted: 1
             },
             ClientShare {
                 client: "pi".to_owned(),
                 sessions: 1,
-                searched: 0,
+                looked: 0,
                 aborted: 0
             },
             ClientShare {
                 client: "unknown".to_owned(),
                 sessions: 1,
-                searched: 1,
+                looked: 1,
                 aborted: 0
             },
         ]
@@ -411,11 +411,62 @@ fn searched_per_client() {
         vec![
             ClientConversations {
                 client: "codex".to_owned(),
-                searched: 2
+                looked: 2
             },
             ClientConversations {
                 client: "opencode".to_owned(),
-                searched: 1
+                looked: 1
+            },
+        ]
+    );
+}
+
+// Check that listing or opening an entry over MCP counts as looking into
+// memory like a search does, and that a client counted by conversation is
+// listed with zero when it had a session but no conversation looked.
+#[test]
+fn list_and_get_count_as_looking() {
+    const MIN: i64 = 60_000;
+    let mut store = Store::open_in_memory().unwrap();
+    let t0 = munin::time::now_ms();
+    let pi = run(
+        &mut store,
+        (Some("pi"), Some("pi")),
+        t0,
+        Some(0),
+        Some(5 * MIN),
+    );
+    store
+        .record_read(&logged(Some(pi), ReadKind::Get, "scry", 1, &[]), t0)
+        .unwrap();
+    let opencode = run(&mut store, (Some("opencode"), None), t0, Some(0), None);
+    let list = LoggedRead {
+        conversation: Some("ses_a"),
+        ..logged(Some(opencode), ReadKind::List, "scry", 3, &[])
+    };
+    store.record_read(&list, t0).unwrap();
+    run(&mut store, (Some("codex"), None), t0, Some(0), Some(MIN));
+
+    let usage = store.stat(Some("scry"), None, t0 + 10 * MIN).unwrap().usage;
+    assert_eq!(
+        usage.shares,
+        vec![ClientShare {
+            client: "pi".to_owned(),
+            sessions: 1,
+            looked: 1,
+            aborted: 0
+        }]
+    );
+    assert_eq!(
+        usage.conversations,
+        vec![
+            ClientConversations {
+                client: "codex".to_owned(),
+                looked: 0
+            },
+            ClientConversations {
+                client: "opencode".to_owned(),
+                looked: 1
             },
         ]
     );

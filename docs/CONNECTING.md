@@ -51,8 +51,8 @@ Munin, and, where the client has hooks, run Munin's hook commands:
 | Connects through | MCP | MCP | MCP | MCP | MCP or CLI |
 | Munin's instructions reach the model | yes | yes | not documented | yes | extension |
 | Server starts in the project directory | yes | yes | not documented | yes | yes |
-| Brief at session start | hook | hook | hook | no | extension |
-| Entries for task numbers in the prompt | hook | hook | no | no | extension |
+| Brief at session start | hook | hook | hook | plugin | extension |
+| Entries for task numbers in the prompt | hook | hook | no | plugin | extension |
 | Reminder to record | hook | no | no | no | no |
 | Unrecorded findings kept on compaction | hook | no | no | no | no |
 
@@ -292,8 +292,22 @@ directly under `mcp` with `"enabled": true`, which OpenCode 2 still reads.
 - OpenCode adds Munin's instructions to the system prompt, starts the server
   in the project directory and allows MCP tools without a prompt by default.
 
-Hooks need an OpenCode plugin (`~/.config/opencode/plugins/`); Munin does not
-ship one. Without a global `~/.config/opencode/AGENTS.md`, OpenCode reads
+The plugin [`integrations/opencode/munin.ts`](../integrations/opencode/munin.ts)
+(OpenCode 2) adds `munin brief` to a session's instructions on its first
+prompt, and the entries for task numbers in each prompt (`munin hook prompt`).
+Link it into the global plugins directory, so it follows the checkout:
+
+```bash
+mkdir -p ~/.config/opencode/plugins
+ln -s /path/to/munin/integrations/opencode/munin.ts ~/.config/opencode/plugins/munin.ts
+```
+
+It needs no packages. If `munin` is not on `PATH` or fails, the plugin adds
+nothing and the session goes on. It does not ask the agent to record before
+it stops, and does not keep findings on compaction. The release archives do
+not include it; take it from the repository at the same tag.
+
+Without a global `~/.config/opencode/AGENTS.md`, OpenCode reads
 `~/.claude/CLAUDE.md`, so a note there on which memory holds what applies to
 both.
 

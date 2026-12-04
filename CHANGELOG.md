@@ -14,11 +14,21 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
   first prompt and entries for task numbers to every prompt. It replaces
   the copy of `munin protocol` in `~/.pi/agent/AGENTS.md`, which went stale
   on every upgrade
+- An OpenCode 2 plugin, `integrations/opencode/munin.ts`: adds the brief to
+  a session's instructions on its first prompt and entries for task
+  numbers on every prompt
 
 ### Changed
 - The `query` description of `search_memory` says that words match as
   written, without stemming, so agents search in the language and word
   forms of the entries
+- `munin stat` counts per client how often the agent looked into memory:
+  `list_memory` and `get_entry` over MCP count like `search_memory`, so an
+  agent that lists memory as the instructions ask is no longer shown as not
+  searching. The line is now `looked since ...`
+- `munin stat` lists Codex and OpenCode with 0 conversations when they ran
+  Munin but no conversation looked, instead of leaving them out as if they
+  were not connected
 
 ## [0.7.0] - 2026-12-03
 
