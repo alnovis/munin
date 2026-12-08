@@ -3,6 +3,13 @@
   <img alt="Munin" src="docs/images/cover.png">
 </picture>
 
+[![Build and Test](https://github.com/alnovis/munin/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/alnovis/munin/actions/workflows/build.yml)
+[![Crates.io](https://img.shields.io/crates/v/munin-mcp)](https://crates.io/crates/munin-mcp)
+[![License](https://img.shields.io/github/license/alnovis/munin)](LICENSE)
+[![CodeQL](https://github.com/alnovis/munin/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/alnovis/munin/actions/workflows/codeql.yml)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=alnovis_munin&metric=alert_status)](https://sonarcloud.io/project/overview?id=alnovis_munin)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=alnovis_munin&metric=coverage)](https://sonarcloud.io/project/overview?id=alnovis_munin)
+
 Munin is local memory for AI coding agents. An agent searches it before
 unfamiliar work and records what it learned afterwards: decisions, how the
 system is built, bugs and their fixes. Everything lives in one SQLite file on
@@ -111,15 +118,15 @@ Munin reimplements the ideas of
 SQLite file, two-stage retrieval, typed time decay and the shared tag
 vocabulary come from there.
 
+## Trust & Discovery
+
+Scores and listings from third-party services. They come from automated
+checks and are not a security audit.
+
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/alnovis/munin/badge)](https://scorecard.dev/viewer/?uri=github.com/alnovis/munin)
+[![Munin MCP on mcprush](https://mcprush.com/badge/alnovis-munin-mcp/score.svg)](https://mcprush.com/to/alnovis-munin-mcp?ref=badge)
+[![M8ven Verified Publisher](https://m8ven.ai/badge/mcp/alnovis/munin?variant=verified)](https://m8ven.ai/mcp/alnovis/munin?s=readme)
+
 ## License
 
 MIT
-
----
-
-[![Build and Test](https://github.com/alnovis/munin/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/alnovis/munin/actions/workflows/build.yml)
-[![CodeQL](https://github.com/alnovis/munin/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/alnovis/munin/actions/workflows/codeql.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/alnovis/munin/badge)](https://scorecard.dev/viewer/?uri=github.com/alnovis/munin)
-[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=alnovis_munin&metric=alert_status)](https://sonarcloud.io/project/overview?id=alnovis_munin)
-[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=alnovis_munin&metric=coverage)](https://sonarcloud.io/project/overview?id=alnovis_munin)
-[![Munin MCP on mcprush](https://mcprush.com/badge/alnovis-munin-mcp/score.svg)](https://mcprush.com/to/alnovis-munin-mcp?ref=badge)
