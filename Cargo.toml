@@ -38,3 +38,10 @@ toml = "1.2.3"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[workspace]
+members = ["xtask"]
+default-members = ["."]
+
+[lints.rust]
+unsafe_code = "deny"

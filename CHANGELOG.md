@@ -8,6 +8,14 @@ with the rules for what counts as breaking in [docs/RELEASING.md](docs/RELEASING
 
 ## [Unreleased]
 
+### Added
+- A project context index and decision records for contributors and agents.
+  `make check` verifies metadata, boundaries, generated signatures, CLI and
+  MCP contracts, retrieval results, dependencies and secrets.
+
+### Fixed
+- MCP integration tests no longer append to the caller's `MUNIN_TRACE` file.
+
 ## [0.7.1] - 2026-12-04
 
 ### Added

@@ -5,6 +5,8 @@
 // arguments as name filters, so this test has its own main: run plainly it is
 // the test, run with FAKE_PI set it is the fake pi that starts `munin serve`.
 
+mod common;
+
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
@@ -14,18 +16,21 @@ const FAKE_PI: &str = "MUNIN_TEST_FAKE_PI";
 
 fn main() {
     if std::env::var_os(FAKE_PI).is_some() {
+        assert_eq!(std::env::args_os().next().unwrap(), "pi");
         fake_pi();
     } else {
         test();
     }
 }
 
-// Starts `munin serve` with the environment it was given, closes its input
+// Starts `munin serve` in the temporary working directory, closes its input
 // and waits for it to end.
 fn fake_pi() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_munin"))
+    let mut child = common::munin()
         .arg("serve")
-        .env_remove(FAKE_PI)
+        .env("MUNIN_DB", "munin.db")
+        .env("MUNIN_PROJECT", "scry")
+        .env("MUNIN_TRACE", "trace.jsonl")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -44,11 +49,6 @@ fn test() {
         .current_dir(tmp.path())
         .env(FAKE_PI, "1")
         .env("HOME", tmp.path())
-        .env("MUNIN_DB", tmp.path().join("munin.db"))
-        .env("MUNIN_PROJECT", "scry")
-        .env("MUNIN_TRACE", &trace)
-        .env_remove("MUNIN_HALF_LIFE_DAYS")
-        .env_remove("MUNIN_CONFIG")
         .spawn()
         .unwrap();
     let fake_pid = fake.id();

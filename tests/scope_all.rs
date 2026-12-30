@@ -1,17 +1,16 @@
+mod common;
+
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 // Runs munin from `/`, a directory that names no project, with a database in
 // a temporary directory and no MUNIN_* variables from the caller.
 fn run_from_root(db: &Path, home: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_munin"))
+    common::munin()
         .args(args)
         .current_dir("/")
         .env("HOME", home)
         .env("MUNIN_DB", db)
-        .env_remove("MUNIN_PROJECT")
-        .env_remove("MUNIN_HALF_LIFE_DAYS")
-        .env_remove("MUNIN_CONFIG")
         .output()
         .unwrap()
 }

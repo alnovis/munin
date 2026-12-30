@@ -1,0 +1,221 @@
+{
+  "add": {
+    "created_at": 0,
+    "id": 1,
+    "kind": "decision",
+    "owner": {
+      "project": "scry-repo"
+    },
+    "status": "active",
+    "summary": "Use WAL",
+    "supersedes": null,
+    "tags": [
+      "storage"
+    ]
+  },
+  "brief": {
+    "active": {
+      "architecture": 0,
+      "bugfix": 0,
+      "decision": 1,
+      "fact": 0,
+      "howto": 0,
+      "note": 0
+    },
+    "durable": [
+      {
+        "id": 1,
+        "kind": "decision",
+        "owner": {
+          "project": "scry-repo"
+        },
+        "summary": "Use WAL"
+      }
+    ],
+    "groups": [
+      "platform"
+    ],
+    "project": "scry-repo",
+    "tags": [
+      "storage"
+    ]
+  },
+  "group": {
+    "add": [
+      {
+        "members": [
+          "peer",
+          "scry-repo"
+        ],
+        "name": "platform"
+      }
+    ],
+    "delete": {
+      "deleted": "platform"
+    },
+    "list": [
+      {
+        "members": [
+          "peer",
+          "scry-repo"
+        ],
+        "name": "platform"
+      }
+    ],
+    "remove": [
+      {
+        "members": [
+          "scry-repo"
+        ],
+        "name": "platform"
+      }
+    ]
+  },
+  "list": [
+    {
+      "age_days": 0,
+      "id": 1,
+      "kind": "decision",
+      "owner": {
+        "project": "scry-repo"
+      },
+      "status": "active",
+      "summary": "Use WAL",
+      "superseded_by": null,
+      "tags": [
+        "storage"
+      ]
+    }
+  ],
+  "retract": {
+    "created_at": 0,
+    "id": 2,
+    "kind": "decision",
+    "owner": {
+      "project": "scry-repo"
+    },
+    "status": "retracted",
+    "summary": "Use WAL again",
+    "supersedes": 1,
+    "tags": [
+      "storage"
+    ]
+  },
+  "search": [
+    {
+      "age_days": 0,
+      "id": 1,
+      "kind": "decision",
+      "owner": {
+        "project": "scry-repo"
+      },
+      "score": 1.0,
+      "status": "active",
+      "summary": "Use WAL",
+      "superseded_by": null,
+      "tags": [
+        "storage"
+      ]
+    }
+  ],
+  "show": {
+    "body": "Details",
+    "created_at": 0,
+    "events": [
+      {
+        "at": 0,
+        "kind": "superseded",
+        "reason": null,
+        "related": 2
+      }
+    ],
+    "id": 1,
+    "kind": "decision",
+    "owner": {
+      "project": "scry-repo"
+    },
+    "status": "superseded",
+    "summary": "Use WAL",
+    "superseded_by": 2,
+    "supersedes": null,
+    "tags": [
+      "storage"
+    ]
+  },
+  "show_many": [
+    {
+      "body": "Details",
+      "created_at": 0,
+      "events": [
+        {
+          "at": 0,
+          "kind": "superseded",
+          "reason": null,
+          "related": 2
+        }
+      ],
+      "id": 1,
+      "kind": "decision",
+      "owner": {
+        "project": "scry-repo"
+      },
+      "status": "superseded",
+      "summary": "Use WAL",
+      "superseded_by": 2,
+      "supersedes": null,
+      "tags": [
+        "storage"
+      ]
+    },
+    {
+      "body": "Details",
+      "created_at": 0,
+      "events": [
+        {
+          "at": 0,
+          "kind": "retracted",
+          "reason": "obsolete",
+          "related": null
+        }
+      ],
+      "id": 2,
+      "kind": "decision",
+      "owner": {
+        "project": "scry-repo"
+      },
+      "status": "retracted",
+      "summary": "Use WAL again",
+      "superseded_by": null,
+      "supersedes": 1,
+      "tags": [
+        "storage"
+      ]
+    }
+  ],
+  "supersede": {
+    "created_at": 0,
+    "id": 2,
+    "inherited": [
+      "kind",
+      "body",
+      "tags"
+    ],
+    "kind": "decision",
+    "owner": {
+      "project": "scry-repo"
+    },
+    "status": "active",
+    "summary": "Use WAL again",
+    "supersedes": 1,
+    "tags": [
+      "storage"
+    ]
+  },
+  "tags": [
+    {
+      "recent": 1,
+      "tag": "storage",
+      "total": 1
+    }
+  ]
+}

@@ -1,0 +1,651 @@
+{
+  "instructions": [
+    "Munin is your memory across sessions. It holds what earlier sessions learned",
+    "about this project: decisions, how things are built, bugs and their fixes,",
+    "steps of routine jobs.",
+    "",
+    "BEFORE unfamiliar code, a non-trivial change, an error you do not recognise,",
+    "or a routine job done in steps (release, deploy, pushing an image, a",
+    "migration):",
+    "- Call search_memory with key words, symbols or file paths. For a routine",
+    "  job, look for a howto instead of working the steps out again.",
+    "- Read the full entry with get_entry only when a card's summary looks relevant;",
+    "  ids reads several at once.",
+    "- Searches cover the current project and, when it belongs to a group, the",
+    "  whole group; list_groups shows which group that is. If nothing comes",
+    "  back, retry with deep_history: true.",
+    "- Asked what memory holds, or to load a project before broad work: call",
+    "  list_memory, then search for specifics.",
+    "",
+    "AFTER a milestone, a fix, or a decision, call append_memory:",
+    "- kind: decision      a choice or convention that holds until replaced",
+    "        architecture  how the system is built",
+    "        bugfix        a problem, its cause and the fix",
+    "        note          anything else worth knowing next time",
+    "        howto         steps to do something again: commands, in order,",
+    "                      with <placeholders> for what changes each time",
+    "        fact          how a system, data or a tool behaves as observed:",
+    "                      limits, quirks, versions in use, measured numbers",
+    "  decision, architecture, howto and fact never fade; bugfix and note fade",
+    "  over about a month.",
+    "  Steps the user had to explain, or that took several tries to get right,",
+    "  go in as a howto.",
+    "  A fact goes stale when the environment changes, without anyone deciding",
+    "  anything: keep versions, addresses, measured numbers and library quirks",
+    "  out of decision and architecture entries, record each as a fact and",
+    "  refer to it as m#<id>.",
+    "- summary: one line a future reader can judge relevance by.",
+    "- body: context, what was tried, why this choice. Exact names, paths and",
+    "  commands beat paraphrase. For a measurement, say where and when it was",
+    "  taken.",
+    "- tags: at most 6. Call get_active_tags first and reuse existing tags.",
+    "- group: set it instead of the project when a decision spans several",
+    "  services of one group.",
+    "",
+    "TASKS: when the work has a task number (by default a tracker key such as",
+    "PROJ-123, or a GitHub issue written gh-6; other formats, when configured,",
+    "are listed at session start):",
+    "- Look the number up first: list_memory with tags: [proj-123] (scope: all",
+    "  for a tracker key) gives every entry recorded under it, durable kinds",
+    "  first; search_memory with the number, deep_history: true,",
+    "  include_inactive: true, also finds replaced entries and ones that only",
+    "  mention it.",
+    "- Start the summary with the number in brackets: [PROJ-123] ...",
+    "- Add the number as a tag (proj-123), and the component as another tag",
+    "  (billing, auth/session).",
+    "- Write the body in three parts:",
+    "    Summary: what was asked",
+    "    Root cause: why it happened (for a bug)",
+    "    Implementation: what changed and where (files, functions, commits)",
+    "",
+    "WHEN an entry turns out outdated, append the replacement with",
+    "supersedes: <old id>; kind, summary, body and tags left out are taken from",
+    "the old entry, so pass only what changed, and the result lists them as",
+    "inherited. A fact or a measurement is outdated once it is checked again:",
+    "record the result with supersedes on the old entry, even when it matches; a",
+    "fact always needs its summary, which states it as checked now. When an",
+    "entry is simply wrong, call retract_memory with the reason. Entries are",
+    "never edited or deleted.",
+    "",
+    "Refer to an entry in text as m#387, as Munin prints it: a bare #387 reads as",
+    "a GitHub issue.",
+    "",
+    "DO NOT record secrets, credentials or personal data, or anything the code and",
+    "git history already say."
+  ],
+  "results": {
+    "append_memory": {
+      "created_at": 0,
+      "id": 1,
+      "kind": "decision",
+      "owner": {
+        "project": "scry-repo"
+      },
+      "status": "active",
+      "summary": "Use WAL",
+      "supersedes": null,
+      "tags": [
+        "storage"
+      ]
+    },
+    "get_active_tags": [
+      {
+        "recent": 1,
+        "tag": "storage",
+        "total": 1
+      }
+    ],
+    "get_entry": {
+      "body": "Details",
+      "created_at": 0,
+      "events": [
+        {
+          "at": 0,
+          "kind": "superseded",
+          "reason": null,
+          "related": 2
+        }
+      ],
+      "id": 1,
+      "kind": "decision",
+      "owner": {
+        "project": "scry-repo"
+      },
+      "status": "superseded",
+      "summary": "Use WAL",
+      "superseded_by": 2,
+      "supersedes": null,
+      "tags": [
+        "storage"
+      ]
+    },
+    "get_many": [
+      {
+        "body": "Details",
+        "created_at": 0,
+        "events": [
+          {
+            "at": 0,
+            "kind": "superseded",
+            "reason": null,
+            "related": 2
+          }
+        ],
+        "id": 1,
+        "kind": "decision",
+        "owner": {
+          "project": "scry-repo"
+        },
+        "status": "superseded",
+        "summary": "Use WAL",
+        "superseded_by": 2,
+        "supersedes": null,
+        "tags": [
+          "storage"
+        ]
+      },
+      {
+        "body": "Details",
+        "created_at": 0,
+        "events": [
+          {
+            "at": 0,
+            "kind": "retracted",
+            "reason": "obsolete",
+            "related": null
+          }
+        ],
+        "id": 2,
+        "kind": "decision",
+        "owner": {
+          "project": "scry-repo"
+        },
+        "status": "retracted",
+        "summary": "Use WAL again",
+        "superseded_by": null,
+        "supersedes": 1,
+        "tags": [
+          "storage"
+        ]
+      }
+    ],
+    "list_groups": [],
+    "list_memory": {
+      "entries": [
+        {
+          "age_days": 0,
+          "id": 1,
+          "kind": "decision",
+          "owner": {
+            "project": "scry-repo"
+          },
+          "status": "active",
+          "summary": "Use WAL",
+          "superseded_by": null,
+          "tags": [
+            "storage"
+          ]
+        }
+      ],
+      "returned": 1,
+      "total": 1
+    },
+    "retract_memory": {
+      "created_at": 0,
+      "id": 2,
+      "kind": "decision",
+      "owner": {
+        "project": "scry-repo"
+      },
+      "status": "retracted",
+      "summary": "Use WAL again",
+      "supersedes": 1,
+      "tags": [
+        "storage"
+      ]
+    },
+    "search_memory": [
+      {
+        "age_days": 0,
+        "id": 1,
+        "kind": "decision",
+        "owner": {
+          "project": "scry-repo"
+        },
+        "score": 1.0,
+        "status": "active",
+        "summary": "Use WAL",
+        "superseded_by": null,
+        "tags": [
+          "storage"
+        ]
+      }
+    ],
+    "supersede": {
+      "created_at": 0,
+      "id": 2,
+      "inherited": [
+        "kind",
+        "body",
+        "tags"
+      ],
+      "kind": "decision",
+      "owner": {
+        "project": "scry-repo"
+      },
+      "status": "active",
+      "summary": "Use WAL again",
+      "supersedes": 1,
+      "tags": [
+        "storage"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Record a decision, architecture, fact, bug fix, note or how-to after finishing work. Use supersedes to replace an outdated entry; fields left out are taken from it, except the summary of a fact. Returns the entry without its body; inherited names the fields taken from the old entry.",
+      "inputSchema": {
+        "$defs": {
+          "KindParam": {
+            "enum": [
+              "decision",
+              "architecture",
+              "bugfix",
+              "note",
+              "howto",
+              "fact"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "body": {
+            "description": "Context, what was tried, why this choice.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "description": "Record the entry for this group instead of the project; the project\nmust belong to it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/KindParam"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "decision, architecture, howto and fact never fade; bugfix and note\nfade over about a month. Required unless supersedes is given."
+          },
+          "project": {
+            "description": "Override the current project.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "description": "One line, at most 200 characters. Required unless supersedes is given,\nand always for a fact: it states the fact.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supersedes": {
+            "description": "Id of the active entry this one replaces. kind, summary, body and tags\nleft out are taken from it, so changing one field needs only that\nfield.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tags": {
+            "description": "At most 6; reuse tags from get_active_tags.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "append_memory"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List tags in use, most recently used first. Call before append_memory and reuse existing tags.",
+      "inputSchema": {
+        "$defs": {
+          "ScopeParam": {
+            "enum": [
+              "project",
+              "group",
+              "all"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "group": {
+            "description": "Same meaning as in search_memory.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Number of tags, 1 to 200; default 40.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "Override the current project.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ScopeParam"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Same meaning as in search_memory."
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_active_tags"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read one entry in full, with its supersede chain and events; ids reads several at once.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "id": {
+            "description": "Entry id from a search card.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ids": {
+            "description": "Several entry ids, at most 15, instead of id; returns the entries in\nthis order.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_entry"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List the groups the current project belongs to, with their member projects.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "project": {
+            "description": "Override the current project.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_groups"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List what memory holds, without a query: decisions, architecture and how-tos first, then bug fixes and notes, newest first. When total exceeds returned, narrow with kind or scope.",
+      "inputSchema": {
+        "$defs": {
+          "KindParam": {
+            "enum": [
+              "decision",
+              "architecture",
+              "bugfix",
+              "note",
+              "howto",
+              "fact"
+            ],
+            "type": "string"
+          },
+          "ScopeParam": {
+            "enum": [
+              "project",
+              "group",
+              "all"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "group": {
+            "description": "Same meaning as in search_memory.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "include_inactive": {
+            "default": false,
+            "description": "Also return superseded and retracted entries.",
+            "type": "boolean"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/KindParam"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only entries of this kind."
+          },
+          "limit": {
+            "description": "Number of entries, 1 to 200; default 50.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "Override the current project.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ScopeParam"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Same meaning as in search_memory."
+          },
+          "tags": {
+            "default": [],
+            "description": "Only entries carrying every one of these tags.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_memory"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Mark an entry as wrong, with the reason. The entry stays readable. Returns the entry without its body.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "id": {
+            "description": "Id of the active entry that is wrong.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why the entry is wrong.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "retract_memory"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Search memory before unfamiliar work. Returns compact cards; read a full entry with get_entry.",
+      "inputSchema": {
+        "$defs": {
+          "ScopeParam": {
+            "enum": [
+              "project",
+              "group",
+              "all"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "deep_history": {
+            "default": false,
+            "description": "Rank on text alone, ignoring age.",
+            "type": "boolean"
+          },
+          "group": {
+            "description": "Look in this group and its projects.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "include_inactive": {
+            "default": false,
+            "description": "Also return superseded and retracted entries.",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "Number of cards, 1 to 15; default 5.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "project": {
+            "description": "Override the current project.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "query": {
+            "description": "Words to look for, OR-ed; wrap a phrase in double quotes. Whole words\nmatch as written, without stemming: use the language and word forms\nthe entries are written in.",
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ScopeParam"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "project: this project only. group: this project, every project that\nshares a group with it, and those groups. all: everything. Default:\ngroup when the project belongs to a group, project otherwise."
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "search_memory"
+    }
+  ]
+}

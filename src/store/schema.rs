@@ -327,6 +327,26 @@ mod tests {
     use crate::model::{EventKind, Kind, NewEntry, Owner, Status};
     use crate::store::{Store, copy_before_migration, migrate_with};
 
+    #[test]
+    fn released_migrations_are_unchanged() {
+        use sha2::{Digest, Sha256};
+
+        let released = [
+            "4739d3f8c70c6127bdd119f8bd437295b0075291039883bbd5880238aacfaf62",
+            "bc5850ed7b32c6797732425d5fde6d750107e91ae62acf915b2c71962f727c81",
+            "bee662707d983a177efe51b4c4330dd4e4077c8c280f60828c9c81f28bf7d808",
+            "82fb9d7bb91eb57fc7d3fadf7501235b29e42b93d745a6c5834d89adae1737d9",
+            "494b294fc0c92866e31d51f0ec8e8410e1f3998194a03824714d9f2327611119",
+        ];
+        for (i, expected) in released.iter().enumerate() {
+            let actual: String = Sha256::digest(MIGRATIONS[i])
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            assert_eq!(&actual, expected, "released migration V{} changed", i + 1);
+        }
+    }
+
     // Copies saved next to the database before a migration.
     fn copies(dir: &Path) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = std::fs::read_dir(dir)

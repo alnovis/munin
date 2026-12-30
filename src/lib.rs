@@ -3,6 +3,7 @@ pub mod error;
 pub mod hook;
 pub mod mcp;
 pub mod model;
+#[allow(unsafe_code)] // Platform APIs for inspecting the launcher.
 pub mod process;
 pub mod project;
 pub mod protocol;

@@ -1,7 +1,9 @@
+mod common;
+
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 
 use serde_json::{Value, json};
 
@@ -28,15 +30,13 @@ impl Server {
             "env-value-{}",
             tmp.path().file_name().unwrap().to_string_lossy()
         );
-        let mut child = Command::new(env!("CARGO_BIN_EXE_munin"))
+        let mut child = common::munin()
             .arg("serve")
             .current_dir(tmp.path())
             .env("HOME", &home)
             .env("MUNIN_DB", tmp.path().join("munin.db"))
             .env("MUNIN_PROJECT", &project)
             .env("MUNIN_TRACE", &trace)
-            .env_remove("MUNIN_HALF_LIFE_DAYS")
-            .env_remove("MUNIN_CONFIG")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -224,6 +224,7 @@ fn traces_sigterm() {
     let mut server = Server::start();
     server.request(initialize(1));
     // SAFETY: sends a signal to the child this test started.
+    #[allow(unsafe_code)]
     let sent = unsafe { libc::kill(server.child.id() as libc::pid_t, libc::SIGTERM) };
     assert_eq!(sent, 0);
     assert!(server.child.wait().unwrap().success());

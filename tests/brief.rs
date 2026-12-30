@@ -1,4 +1,4 @@
-use std::process::Command;
+mod common;
 
 use munin::{Kind, KindCounts, NewEntry, Owner, Store};
 
@@ -106,14 +106,12 @@ fn group_entries_are_in_scope() {
 fn cli_text() {
     let tmp = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_munin"))
+        let out = common::munin()
             .args(args)
             .current_dir(tmp.path())
             .env("HOME", tmp.path())
             .env("MUNIN_DB", tmp.path().join("munin.db"))
             .env("MUNIN_PROJECT", "scry")
-            .env_remove("MUNIN_HALF_LIFE_DAYS")
-            .env_remove("MUNIN_CONFIG")
             .output()
             .unwrap();
         assert!(

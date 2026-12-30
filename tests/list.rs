@@ -1,4 +1,4 @@
-use std::process::Command;
+mod common;
 
 use munin::{Error, Kind, ListQuery, NewEntry, Scope, Status, Store};
 
@@ -296,14 +296,12 @@ fn overview_limit_defaults_to_50() {
 fn cli_lists_everything() {
     let tmp = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_munin"))
+        let out = common::munin()
             .args(args)
             .current_dir(tmp.path())
             .env("HOME", tmp.path())
             .env("MUNIN_DB", tmp.path().join("munin.db"))
             .env("MUNIN_PROJECT", "scry")
-            .env_remove("MUNIN_HALF_LIFE_DAYS")
-            .env_remove("MUNIN_CONFIG")
             .output()
             .unwrap();
         assert!(

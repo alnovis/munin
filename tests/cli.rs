@@ -1,3 +1,6 @@
+mod common;
+mod contracts;
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -32,14 +35,11 @@ impl Sandbox {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_munin"));
+        let mut cmd = common::munin();
         cmd.args(args)
             .current_dir(self.repo.join("src"))
             .env("HOME", &self.home)
-            .env("MUNIN_DB", &self.db)
-            .env_remove("MUNIN_PROJECT")
-            .env_remove("MUNIN_HALF_LIFE_DAYS")
-            .env_remove("MUNIN_CONFIG");
+            .env("MUNIN_DB", &self.db);
         cmd
     }
 
@@ -578,4 +578,42 @@ fn stat_and_review_refuse_json() {
         assert!(err.contains("--json is not supported"), "{err}");
     }
     assert!(!sb.db.exists(), "refused before the database is opened");
+}
+
+#[test]
+fn cli_contract() {
+    let sb = Sandbox::new();
+    let added = sb.json(&[
+        "add",
+        "--kind",
+        "decision",
+        "--summary",
+        "Use WAL",
+        "--tag",
+        "storage",
+        "--body",
+        "Details",
+    ]);
+    let id = added["id"].as_i64().unwrap().to_string();
+    let group = sb.json(&["group", "add", "platform", "scry-repo", "peer"]);
+    let groups = sb.json(&["group", "list"]);
+    let search = sb.json(&["search", "wal"]);
+    let list = sb.json(&["list"]);
+    let tags = sb.json(&["tags"]);
+    let brief = sb.json(&["brief"]);
+    let replaced = sb.json(&["add", "--supersedes", &id, "--summary", "Use WAL again"]);
+    let next = replaced["id"].as_i64().unwrap().to_string();
+    let show = sb.json(&["show", &id]);
+    let retracted = sb.json(&["retract", &next, "--reason", "obsolete"]);
+    let many = sb.json(&["show", &id, &next]);
+    let remove = sb.json(&["group", "remove", "platform", "peer"]);
+    let delete = sb.json(&["group", "delete", "platform"]);
+    contracts::check(
+        "cli.json",
+        json!({
+            "add":added, "supersede":replaced, "show":show, "show_many":many,
+            "search":search, "list":list, "tags":tags, "brief":brief, "retract":retracted,
+            "group":{"add":group,"list":groups,"remove":remove,"delete":delete}
+        }),
+    );
 }

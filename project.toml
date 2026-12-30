@@ -1,0 +1,28 @@
+format = 1
+project = "munin"
+check = "make check"
+
+[docs]
+context = "docs/context/index.md"
+architecture = "docs/context/architecture.md"
+requirements = "docs/SPEC.md"
+security = "docs/security/threat-model.md"
+development = "docs/DEVELOPMENT.md"
+release = "docs/RELEASING.md"
+evaluation = "eval/README.md"
+contributing = "CONTRIBUTING.md"
+
+[decisions.ADR-0001]
+status = "accepted"
+record = "docs/adr/0001-architecture.md"
+evidence = ["xtask/src/boundaries.rs", "tests/contracts/mcp.json", "tests/contracts/cli.json"]
+
+[decisions.ADR-0002]
+status = "accepted"
+record = "docs/adr/0002-immutable-memory.md"
+evidence = ["src/store/schema.rs", "tests/store.rs", "tests/properties.rs"]
+
+[decisions.ADR-0003]
+status = "accepted"
+record = "docs/adr/0003-search-and-ranking.md"
+evidence = ["tests/search.rs", "tests/properties.rs", "tests/eval.rs", "eval/baseline.txt"]

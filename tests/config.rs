@@ -1,18 +1,19 @@
+mod common;
+
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 // Runs munin with its own HOME, database and config file, and no MUNIN_*
 // variables from the caller.
 fn run(home: &Path, config: &Path, args: &[&str], stdin: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_munin"))
+    let mut child = common::munin()
         .args(args)
         .current_dir(home)
         .env("HOME", home)
         .env("MUNIN_DB", home.join("munin.db"))
         .env("MUNIN_CONFIG", config)
         .env("MUNIN_PROJECT", "scry")
-        .env_remove("MUNIN_HALF_LIFE_DAYS")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

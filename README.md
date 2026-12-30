@@ -106,6 +106,7 @@ munin show <id>
 | [Connecting an agent](docs/CONNECTING.md) | Claude Code, Codex, Cursor, OpenCode, pi and Zed: connection, permissions, instructions, hooks |
 | [Usage](docs/USAGE.md) | Entries and kinds, search, superseding, groups, command line, configuration, backups |
 | [Specification](docs/SPEC.md) | Data model, ranking, tools and the decisions behind them |
+| [Project context](docs/context/index.md) | Architecture, decisions, contracts and their checks |
 | [Development](docs/DEVELOPMENT.md) | Checks, branches, CI |
 | [Releasing](docs/RELEASING.md) | What a version number promises, how a release is cut |
 

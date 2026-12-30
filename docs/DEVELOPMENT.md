@@ -7,17 +7,31 @@ How to check a change to Munin and get it into `main`. Releases are in
 
 - Rust, stable toolchain (edition 2024).
 - A C compiler: `rusqlite` builds SQLite from source.
+- Make, Git, [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
+  and gitleaks 8.30.1 for the full check. Use a full checkout for the
+  history scan. Python 3 is needed only for the mutation experiment.
 
 ## Checks
 
-CI runs the same commands on every push and pull request:
+From the repository root run `make check`. It stops on failure. CI
+splits these checks across jobs so coverage and macOS can run in parallel.
 
 ```bash
 cargo fmt --all --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked
+cargo test --locked -p xtask
 cargo deny --locked check
+cargo xtask secrets
 ```
+
+`make lint test` runs the first three. `make check-local` adds the
+development tool tests, which need gitleaks. Set `CARGO_NET_OFFLINE=true`
+to use cached dependencies only. The full check refreshes advisories.
+The secret scan covers regular working files known to Git and unignored
+new files, the index and history reachable from HEAD. It skips symbolic
+links. Run it in a trusted, stationary checkout. A shallow clone can
+only check its local history.
 
 A pull request needs all of them green, and the CodeQL job too. `cargo deny`
 ([cargo-deny](https://github.com/EmbarkStudios/cargo-deny)) covers what the
@@ -43,6 +57,28 @@ Tests never touch `~/.munin`: tests that run the binary give it its own
 `HOME`, `MUNIN_DB` and working directory, and remove `MUNIN_*` from its
 environment. A new test that runs the binary must do the same.
 
+## Maintaining checks
+
+- `cargo xtask signatures` updates [the signature index](context/signatures.md).
+  Names are counted syntactically. Methods with the same name share
+  counts. Macro bodies other than expression lists may be skipped.
+- `cargo xtask metadata` validates [project metadata](METADATA.md).
+  `cargo xtask boundaries` checks [ADR-0001](adr/0001-architecture.md).
+- `make contracts` records JSON examples and MCP tool definitions from
+  isolated processes. Inspect [CLI](../tests/contracts/cli.json) and
+  [MCP](../tests/contracts/mcp.json) diffs against [release
+  rules](RELEASING.md). Timestamps and scores are normalized. The tests
+  compare examples, not every possible response. CI never updates them.
+- `make eval` runs [retrieval evaluation](../eval/README.md).
+- `python3 scripts/mutations.py` runs a clean control and seven faults
+  in an isolated copy using cached crates. Each fault must fail the
+  designated property test. A compilation failure is insufficient.
+  Run this when changing the history and search invariants.
+
+The root package is the default member for build, test and publication.
+The unpublished xtask contains the tooling. Its tests check the
+committed signature index as well as the metadata and boundary rules.
+
 ## Branches
 
 - `main` is always releasable: every commit on it has passed CI.
@@ -58,7 +94,7 @@ environment. A new test that runs the binary must do the same.
 
 | Workflow | Trigger | What it does |
 |----------|---------|--------------|
-| `build.yml` | push to `main`, pull request | Formatting and clippy on Linux; tests on Linux (with coverage) and macOS (Apple Silicon); SonarQube Cloud when the repository variable `SONAR_ENABLED` is `true` |
+| `build.yml` | push to `main`, pull request | Formatting, clippy, xtask and secret scanning on Linux; tests on Linux (with coverage) and macOS (Apple Silicon); SonarQube Cloud when the repository variable `SONAR_ENABLED` is `true` |
 | `dependencies.yml` | push to `main`, pull request, weekly | cargo-deny |
 | `codeql.yml` | push to `main`, pull request, weekly | CodeQL for the Rust code and for the workflows |
 | `scorecard.yml` | push to `main`, branch protection change, weekly | OpenSSF Scorecard: how the repository itself is kept |

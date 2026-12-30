@@ -1,0 +1,36 @@
+{
+  "entries": [
+    {"project":"app", "summary":"Use WAL mode for concurrent writes", "kind":"decision", "age":120},
+    {"project":"app", "summary":"Set busy_timeout before opening WAL", "kind":"bugfix", "age":100},
+    {"project":"app", "summary":"Use busy_timeout on every connection", "kind":"decision", "age":2},
+    {"project":"app", "summary":"Retry uploads three times", "kind":"decision", "age":80},
+    {"project":"app", "summary":"Retry uploads five times", "kind":"decision", "age":20, "supersedes":4},
+    {"project":"app", "summary":"Disable the upload queue", "kind":"note", "age":7, "retracted":true},
+    {"project":"app", "summary":"Restart the upload queue after failover", "kind":"howto", "age":4, "tags":["gh-42"]},
+    {"project":"peer", "summary":"Retry policy for gateway timeout", "kind":"decision", "age":3},
+    {"project":"outside", "summary":"Retry uploads after gateway timeout", "kind":"decision", "age":1},
+    {"project":"peer", "summary":"Use WAL for gateway cache", "kind":"note", "age":5},
+    {"project":"app", "summary":"Inspect src/store/search.rs for decay", "kind":"architecture", "age":65},
+    {"project":"app", "summary":"Use @org/cache for cache keys", "kind":"fact", "age":5},
+    {"project":"app", "summary":"Connection timeout after failover", "kind":"bugfix", "age":150},
+    {"project":"app", "summary":"Raise timeout for gateway health checks", "kind":"note", "age":1},
+    {"project":"app", "summary":"Retry failed cache refresh", "kind":"note", "age":20},
+    {"project":"app", "summary":"Timeout during cache refresh", "kind":"note", "age":7}
+  ],
+  "cases": [
+    {"name":"symbol", "query":"busy_timeout", "relevant":[2,3]},
+    {"name":"history", "query":"connection timeout", "deep":true, "relevant":[13]},
+    {"name":"group", "query":"gateway timeout", "relevant":[8,14]},
+    {"name":"project", "query":"gateway timeout", "local":true, "relevant":[14]},
+    {"name":"replacement", "query":"uploads", "relevant":[5]},
+    {"name":"retraction", "query":"\"upload queue\"", "relevant":[7]},
+    {"name":"tag", "query":"gh-42", "relevant":[7]},
+    {"name":"path", "query":"src/store/search.rs", "relevant":[11]},
+    {"name":"package", "query":"@org/cache", "relevant":[12]},
+    {"name":"ambiguous", "query":"retry timeout", "relevant":[8,5]},
+    {"name":"decay", "query":"wal", "relevant":[1,10]},
+    {"name":"stale-bug", "query":"connection timeout", "relevant":[13]},
+    {"name":"word-form", "query":"retried", "relevant":[5]},
+    {"name":"phrase", "query":"\"cache refresh\"", "relevant":[15,16]}
+  ]
+}

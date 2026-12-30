@@ -1,5 +1,8 @@
+mod common;
+mod contracts;
+
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::Duration;
@@ -42,14 +45,11 @@ impl Session {
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(repo.join(".git")).unwrap();
 
-        let mut child = Command::new(env!("CARGO_BIN_EXE_munin"))
+        let mut child = common::munin()
             .arg("serve")
             .current_dir(&repo)
             .env("HOME", &home)
             .env("MUNIN_DB", tmp.path().join("munin.db"))
-            .env_remove("MUNIN_PROJECT")
-            .env_remove("MUNIN_HALF_LIFE_DAYS")
-            .env_remove("MUNIN_CONFIG")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -174,12 +174,11 @@ impl Session {
 #[test]
 fn instructions_carry_the_protocol() {
     let tmp = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_munin"))
+    let mut child = common::munin()
         .arg("serve")
         .current_dir(tmp.path())
         .env("HOME", tmp.path())
         .env("MUNIN_DB", tmp.path().join("munin.db"))
-        .env_remove("MUNIN_PROJECT")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -645,4 +644,45 @@ fn project_override_and_groups() {
     assert!(err.contains("group platform not found"), "{err}");
 
     s.finish();
+}
+
+#[test]
+fn mcp_contract() {
+    let mut s = Session::start();
+    let mut response = s.request("tools/list", json!({}));
+    let tools = response["result"]["tools"].as_array_mut().unwrap();
+    tools.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    let added = s.ok(
+        "append_memory",
+        json!({
+            "kind":"decision", "summary":"Use WAL", "tags":["storage"], "body":"Details"
+        }),
+    );
+    let id = added["id"].as_i64().unwrap();
+    let search = s.ok("search_memory", json!({"query":"wal"}));
+    let list = s.ok("list_memory", json!({}));
+    let tags = s.ok("get_active_tags", json!({}));
+    let groups = s.ok("list_groups", json!({}));
+    let replaced = s.ok(
+        "append_memory",
+        json!({"supersedes":id,"summary":"Use WAL again"}),
+    );
+    let get = s.ok("get_entry", json!({"id":id}));
+    let retracted = s.ok(
+        "retract_memory",
+        json!({"id":replaced["id"], "reason":"obsolete"}),
+    );
+    let many = s.ok("get_entry", json!({"ids":[id,replaced["id"]]}));
+    s.finish();
+    contracts::check(
+        "mcp.json",
+        json!({
+            "tools":tools, "instructions":munin::protocol::TEXT.lines().collect::<Vec<_>>(),
+            "results":{
+                "append_memory":added, "supersede":replaced, "get_entry":get, "get_many":many,
+                "search_memory":search, "list_memory":list, "get_active_tags":tags,
+                "list_groups":groups, "retract_memory":retracted
+            }
+        }),
+    );
 }
